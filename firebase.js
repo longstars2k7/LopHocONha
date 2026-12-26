@@ -1,8 +1,8 @@
 (function () {
   const DEFAULT_FIREBASE_DB_URL = "https://lophoconha-37359-default-rtdb.asia-southeast1.firebasedatabase.app";
-  const DB_URL_STORAGE_KEY = "diemdanh_firebase_url_v1";
-  const CACHE_KEY = "diemdanh_rtdb_cache_v1";
-  const ROOT_NODE = "diemdanh";
+  const DB_URL_STORAGE_KEY = "lophoconha_firebase_url_v1";
+  const CACHE_KEY = "lophoconha_rtdb_cache_v1";
+  const ROOT_NODE = "lophoconha";
 
   function getDbUrl() {
     const saved = localStorage.getItem(DB_URL_STORAGE_KEY);
@@ -95,7 +95,8 @@
         materials: lmsRaw.materials || {},
         curriculum: lmsRaw.curriculum || {},
         meetings: lmsRaw.meetings || {},
-        submissions: lmsRaw.submissions || {}
+        submissions: lmsRaw.submissions || {},
+        gradebook_manual: lmsRaw.gradebook_manual || {}
       }
     };
     writeCache(normalized);

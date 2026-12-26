@@ -259,7 +259,9 @@
           logout(false);
           showToast("Tài khoản học sinh đã bị khóa hoặc xóa.", "error");
         } else {
-          state.auth.classId = stuAcc.classId || "";
+          const cids = Array.isArray(stuAcc.classIds) ? stuAcc.classIds : (stuAcc.classId ? [stuAcc.classId] : []);
+          state.auth.classIds = cids;
+          state.auth.classId = cids[0] || "";
           state.auth.studentCode = stuAcc.studentCode || "";
           state.auth.fullName = stuAcc.fullName || stuAcc.username;
         }
@@ -364,15 +366,17 @@
       if (stuAcc.passwordHash !== passHash) {
         return "Mật khẩu không chính xác.";
       }
+      const cids = Array.isArray(stuAcc.classIds) ? stuAcc.classIds : (stuAcc.classId ? [stuAcc.classId] : []);
       saveSession({
         username: stuAcc.username,
         fullName: stuAcc.fullName || stuAcc.username,
         role: "student",
-        classId: stuAcc.classId || "",
+        classIds: cids,
+        classId: cids[0] || "",
         studentCode: stuAcc.studentCode || ""
       });
-      if (stuAcc.classId) {
-        state.selectedClassId = stuAcc.classId;
+      if (cids[0]) {
+        state.selectedClassId = cids[0];
       }
       state.view = "overview";
       closeModal();
@@ -2706,13 +2710,18 @@
               </thead>
               <tbody>
                 ${studentList.length ? studentList.map((acc, idx) => {
-                  const clsName = acc.classId && classesMap[acc.classId] ? classesMap[acc.classId].name : "Chưa gán lớp";
+                  const cids = Array.isArray(acc.classIds) ? acc.classIds : (acc.classId ? [acc.classId] : []);
+                  const clsBadges = cids
+                    .map(cid => classesMap[cid]?.name)
+                    .filter(Boolean)
+                    .map(name => `<span class="pill pill-teal" style="margin:2px;">${esc(name)}</span>`)
+                    .join("") || `<span class="pill pill-muted">Chưa gán lớp</span>`;
                   return `
                   <tr>
                     <td>${idx + 1}</td>
                     <td class="mono"><strong>${esc(acc.username)}</strong></td>
                     <td>${esc(acc.fullName || acc.username)}</td>
-                    <td><span class="pill pill-teal">${esc(clsName)}</span></td>
+                    <td>${clsBadges}</td>
                     <td class="mono">${esc(acc.studentCode || "—")}</td>
                     <td>
                       <span class="pill ${acc.active !== false ? "pill-green" : "pill-red"}">
@@ -2911,6 +2920,9 @@
 
   function openStudentAccountModal(existing = null) {
     const classes = getClassesList();
+    const existingClassIds = existing
+      ? (Array.isArray(existing.classIds) ? existing.classIds : (existing.classId ? [existing.classId] : []))
+      : [];
     openModal(`
       <div class="modal-head">
         <h3 class="modal-title">${existing ? `Sửa tài khoản HS: ${esc(existing.username)}` : "Tạo tài khoản học sinh"}</h3>
@@ -2926,22 +2938,26 @@
           <label class="form-label" for="stuAccFullName">Họ và tên học sinh *</label>
           <input class="input-control" id="stuAccFullName" type="text" value="${esc(existing?.fullName || "")}" placeholder="Ví dụ: Nguyễn Văn A" required />
         </div>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label class="form-label" for="stuAccClass">Lớp học</label>
-            <select class="select-control" id="stuAccClass">
-              <option value="">-- Chọn lớp --</option>
-              ${classes.map(c => `<option value="${esc(c.id)}" ${existing?.classId === c.id ? "selected" : ""}>${esc(c.name)} (${esc(c.code)})</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="stuAccCode">Mã học sinh (nếu có)</label>
-            <input class="input-control" id="stuAccCode" type="text" value="${esc(existing?.studentCode || "")}" placeholder="Ví dụ: HSNA001" />
+        <div class="form-group">
+          <label class="form-label">Chọn lớp học tham gia (có thể chọn nhiều lớp)</label>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;max-height:150px;overflow-y:auto;padding:10px;border:1px solid var(--outline);border-radius:12px;background:var(--surface-subtle);">
+            ${classes.length ? classes.map(c => `
+              <label class="checkbox-row" style="margin:0;font-size:13px;">
+                <input type="checkbox" class="stu-acc-class-cb" value="${esc(c.id)}" ${existingClassIds.includes(c.id) ? "checked" : ""} />
+                <span>${esc(c.name)}${c.code ? ` (${esc(c.code)})` : ""}</span>
+              </label>
+            `).join("") : `<span style="font-size:12px;color:var(--on-surface-muted);">Chưa có lớp nào.</span>`}
           </div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="stuAccPass">${existing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu *"}</label>
-          <input class="input-control" id="stuAccPass" type="text" placeholder="Nhập mật khẩu (tối thiểu 4 ký tự)" ${existing ? "" : "required"} minlength="4" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="stuAccCode">Mã học sinh (tự tạo nếu để trống)</label>
+            <input class="input-control" id="stuAccCode" type="text" value="${esc(existing?.studentCode || "")}" placeholder="Ví dụ: HSNA001" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="stuAccPass">${existing ? "Mật khẩu mới (trống nếu giữ nguyên)" : "Mật khẩu *"}</label>
+            <input class="input-control" id="stuAccPass" type="text" placeholder="Tối thiểu 4 ký tự" ${existing ? "" : "required"} minlength="4" />
+          </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
@@ -2956,8 +2972,9 @@
       const errEl = document.getElementById("stuAccFormErr");
       const username = existing ? existing.username : sanitizeUsername(document.getElementById("stuAccUsername").value);
       const fullName = document.getElementById("stuAccFullName").value.trim();
-      const classId = document.getElementById("stuAccClass").value;
-      const studentCode = document.getElementById("stuAccCode").value.trim().toUpperCase();
+      const classIds = Array.from(document.querySelectorAll(".stu-acc-class-cb:checked")).map(cb => cb.value);
+      const rawCode = document.getElementById("stuAccCode").value.trim().toUpperCase();
+      const studentCode = rawCode || ("HS" + username.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6));
       const pass = document.getElementById("stuAccPass").value;
       if (!username || username === ADMIN_USER || state.db.staff_accounts[username]) {
         errEl.textContent = "Tên đăng nhập không hợp lệ hoặc đã trùng với tài khoản quản lý.";
@@ -2973,7 +2990,8 @@
       const payload = {
         username,
         fullName,
-        classId,
+        classIds,
+        classId: classIds[0] || "",
         studentCode,
         passwordHash,
         role: "student",
@@ -2984,6 +3002,32 @@
       try {
         await DB.saveStudentAccount(username, payload);
         state.db.student_accounts[username] = payload;
+
+        // Sync student into every selected class roster so teachers see them immediately
+        for (const cid of classIds) {
+          const existingRoster = getStudentsForClass(cid);
+          const found = existingRoster.find(s =>
+            s.accountUsername === username ||
+            (studentCode && String(s.studentCode || "").toUpperCase() === studentCode) ||
+            normalizeName(s.fullName) === normalizeName(fullName)
+          );
+          if (!found) {
+            const stuId = uid("stu");
+            const stuObj = {
+              id: stuId,
+              classId: cid,
+              studentCode,
+              fullName,
+              accountUsername: username,
+              qrToken: generateQrToken(studentCode),
+              createdAt: Date.now()
+            };
+            await DB.saveStudent(cid, stuId, stuObj);
+            if (!state.db.students[cid]) state.db.students[cid] = {};
+            state.db.students[cid][stuId] = stuObj;
+          }
+        }
+
         DB.writeCache(state.db);
         closeModal();
         state.accountTab = "students";

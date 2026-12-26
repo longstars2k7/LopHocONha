@@ -16,6 +16,11 @@
   ];
 
   let studentQrInstance = null;
+  let activeQuizTimer = null;
+  let activeMediaStreams = [];
+  let activeTabSwitchHandler = null;
+  let ytPlayerInstance = null;
+  let ytPollTimer = null;
 
   function ctx() {
     return window.AppCtx;
@@ -26,11 +31,22 @@
     return (c.state.db.lms && c.state.db.lms[collection]) || {};
   }
 
+  function getStudentClassIds() {
+    const c = ctx();
+    const auth = c.state.auth || {};
+    if (Array.isArray(auth.classIds) && auth.classIds.length) return auth.classIds;
+    if (auth.classId) return [auth.classId];
+    return [];
+  }
+
   function getLmsList(collection) {
     const c = ctx();
     const list = Object.values(getLmsMap(collection)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    if (c.isStudent() && c.state.auth.classId) {
-      return list.filter(item => !item.classId || item.classId === c.state.auth.classId);
+    if (c.isStudent()) {
+      const cids = getStudentClassIds();
+      if (cids.length) {
+        return list.filter(item => !item.classId || cids.includes(item.classId));
+      }
     }
     return list;
   }
@@ -49,11 +65,63 @@
     }
   }
 
+  function cleanupExamResources() {
+    if (activeQuizTimer) {
+      clearInterval(activeQuizTimer);
+      activeQuizTimer = null;
+    }
+    if (activeTabSwitchHandler) {
+      document.removeEventListener("visibilitychange", activeTabSwitchHandler);
+      activeTabSwitchHandler = null;
+    }
+    activeMediaStreams.forEach(stream => {
+      try {
+        stream.getTracks().forEach(t => t.stop());
+      } catch {}
+    });
+    activeMediaStreams = [];
+  }
+
+  function cleanupVideoPlayer() {
+    if (ytPollTimer) {
+      clearInterval(ytPollTimer);
+      ytPollTimer = null;
+    }
+    if (ytPlayerInstance && ytPlayerInstance.destroy) {
+      try { ytPlayerInstance.destroy(); } catch {}
+    }
+    ytPlayerInstance = null;
+  }
+
+  function extractYoutubeId(url) {
+    const s = String(url || "").trim();
+    const m = s.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : "";
+  }
+
+  function formatSecToMMSS(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function parseMMSS(val) {
+    const s = String(val || "").trim();
+    if (!s) return 0;
+    if (/^\d+$/.test(s)) return Number(s);
+    const parts = s.split(":").map(Number);
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      return parts[0] * 60 + parts[1];
+    }
+    return 0;
+  }
+
   const FEATURE_TILES = [
     {
       view: "lectures",
       title: "Bài giảng",
-      desc: "Bài giảng trực tuyến để học sinh tự học",
+      desc: "Bài giảng trực tuyến (Text, Nhúng, File & Câu hỏi theo giây)",
       accent: "#2563EB",
       bg: "#EFF6FF",
       icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/><line x1="6" y1="8" x2="8" y2="8" stroke="#F97316"/></svg>`
@@ -61,7 +129,7 @@
     {
       view: "tests",
       title: "Bài kiểm tra",
-      desc: "Ôn luyện, kiểm tra, đánh giá học sinh",
+      desc: "Ôn luyện, kiểm tra, tự chấm & chống gian lận",
       accent: "#EA580C",
       bg: "#FFF7ED",
       icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M9 15l2 2 4-4" stroke="#F97316"/><line x1="9" y1="9" x2="15" y2="9"/></svg>`
@@ -69,7 +137,7 @@
     {
       view: "virtual_class",
       title: "Lớp học ảo",
-      desc: "Lớp học ảo tương tác trực tuyến đồng thời 1-nhiều",
+      desc: "Phòng học trực tuyến qua nền tảng Jitsi Meet",
       accent: "#7C3AED",
       bg: "#F5F3FF",
       icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="8" cy="18" r="2" stroke="#F97316"/><path d="M4 22c0-1.5 1.8-2.5 4-2.5s4 1 4 2.5" stroke="#F97316"/></svg>`
@@ -77,7 +145,7 @@
     {
       view: "exams",
       title: "Kì thi",
-      desc: "Kỳ thi khảo thí độc lập cấp đơn vị",
+      desc: "Kỳ thi khảo thí trực tuyến có tính giờ & giám sát",
       accent: "#E11D48",
       bg: "#FFF1F2",
       icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 12l5-5" stroke="#F97316"/><path d="M15 7h2v2" stroke="#F97316"/></svg>`
@@ -93,7 +161,7 @@
     {
       view: "gradebook",
       title: "Bảng điểm",
-      desc: "Xem bảng điểm làm bài trực tuyến",
+      desc: "Bảng điểm ĐĐGtx, ĐĐGgk, ĐĐGck & xếp loại",
       accent: "#059669",
       bg: "#ECFDF5",
       icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/><path d="M4 20c3-2 13-2 16 0" stroke="#F97316"/></svg>`
@@ -141,15 +209,15 @@
     const lecturesCount = getLmsList("lectures").length;
     const testsCount = getLmsList("tests").length + getLmsList("exams").length;
     const tasksCount = getLmsList("tasks").length;
-    const classesCount = c.getClassesList().length;
+    const classesCount = c.isStudent() ? getStudentClassIds().length : c.getClassesList().length;
 
     return `
       <section class="hero-banner">
         <div>
           <h1>Xin chào, ${esc(c.state.auth?.fullName || c.state.auth?.username)}!</h1>
           <p>${c.isStudent()
-            ? "Khám phá bài giảng, làm bài kiểm tra trực tuyến, theo dõi thời khóa biểu và tự quét mã QR để điểm danh."
-            : "Quản lý bài giảng, bài kiểm tra, lớp học ảo, điểm danh QR và theo dõi kết quả học tập của học sinh."}</p>
+            ? "Khám phá bài giảng tương tác, làm bài kiểm tra trực tuyến, vào lớp Jitsi và tự quét mã QR để điểm danh."
+            : "Quản lý bài giảng tương tác, bài kiểm tra đa dạng câu hỏi, lớp học ảo Jitsi, bảng điểm và điểm danh QR."}</p>
         </div>
         <div class="hero-stats">
           <div class="hero-stat-pill"><strong>${lecturesCount}</strong><span>Bài giảng</span></div>
@@ -207,6 +275,20 @@
   // =========================================================
   // 2. STUDENT SELF QR CHECK-IN VIEW
   // =========================================================
+  function findMatchingStudentRecord(classId) {
+    const c = ctx();
+    const students = c.getStudentsForClass(classId);
+    const auth = c.state.auth || {};
+    const code = String(auth.studentCode || "").trim().toLowerCase();
+    const name = String(auth.fullName || "").trim().toLowerCase();
+    const uname = String(auth.username || "").trim().toLowerCase();
+    return students.find(s =>
+      (uname && String(s.accountUsername || "").trim().toLowerCase() === uname) ||
+      (code && String(s.studentCode || "").trim().toLowerCase() === code) ||
+      (name && String(s.fullName || "").trim().toLowerCase() === name)
+    ) || null;
+  }
+
   function renderStudentQrView() {
     const c = ctx();
     const esc = c.esc;
@@ -284,20 +366,6 @@
     `;
   }
 
-  function findMatchingStudentRecord(classId) {
-    const c = ctx();
-    const students = c.getStudentsForClass(classId);
-    const auth = c.state.auth || {};
-    const code = String(auth.studentCode || "").trim().toLowerCase();
-    const name = String(auth.fullName || "").trim().toLowerCase();
-    const uname = String(auth.username || "").trim().toLowerCase();
-    return students.find(s =>
-      (code && String(s.studentCode || "").trim().toLowerCase() === code) ||
-      (name && String(s.fullName || "").trim().toLowerCase() === name) ||
-      (uname && String(s.studentCode || "").trim().toLowerCase() === uname)
-    ) || null;
-  }
-
   async function processStudentSelfCheckin(rawInput) {
     const c = ctx();
     const text = String(rawInput || "").trim();
@@ -339,7 +407,6 @@
 
     let stu = findMatchingStudentRecord(cls.id);
     if (!stu) {
-      // Auto-register student into class roster if their account is linked or self-checking in
       const stuId = c.uid("stu");
       const code = c.state.auth.studentCode || ("HS" + c.state.auth.username.toUpperCase().slice(0, 6));
       stu = {
@@ -347,6 +414,7 @@
         classId: cls.id,
         studentCode: code,
         fullName: c.state.auth.fullName || c.state.auth.username,
+        accountUsername: c.state.auth.username,
         qrToken: `DD-${code}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
         createdAt: Date.now()
       };
@@ -434,83 +502,1335 @@
   }
 
   // =========================================================
-  // 3. GENERIC LMS CRUD + QUIZ / EXAM / GRADEBOOK VIEWS
+  // 3. LECTURES (TEXT, EMBED/YOUTUBE, FILE + TIMESTAMPED QUESTIONS)
+  // =========================================================
+  function renderLecturesView() {
+    const c = ctx();
+    const esc = c.esc;
+    const items = getLmsList("lectures");
+    const canEdit = c.isTeacherOrAdmin();
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Bài giảng trực tuyến</h1>
+          <p class="page-subtitle">Hỗ trợ bài giảng dạng Text, Nhúng (YouTube / Link nhúng), File tải lên và chèn câu hỏi tương tác theo phút:giây của video.</p>
+        </div>
+        <div class="page-actions">
+          ${canEdit ? `<button class="btn btn-primary" id="btnAddLecture" type="button">+ Tạo bài giảng</button>` : ""}
+        </div>
+      </div>
+
+      ${items.length ? `
+        <div class="lms-grid">
+          ${items.map(item => {
+            const typeLabel = item.lectureType === "embed" ? "Video / Nhúng" : item.lectureType === "file" ? "Tệp đính kèm" : "Văn bản";
+            const qCount = (item.videoQuestions || []).length;
+            return `
+              <article class="lms-card" style="--card-accent:#2563EB;">
+                <div class="lms-card-head">
+                  <h3 class="lms-card-title">${esc(item.title)}</h3>
+                  <span class="pill pill-blue">${esc(typeLabel)}</span>
+                </div>
+                <div class="lms-card-meta">
+                  <span>Lớp: <strong>${esc(classNameOf(item.classId))}</strong></span>
+                  ${item.subject ? `<span>Môn: <strong>${esc(item.subject)}</strong></span>` : ""}
+                  ${qCount ? `<span>Câu hỏi video: <strong>${qCount}</strong></span>` : ""}
+                </div>
+                ${item.description ? `<p style="margin:0;font-size:13px;color:var(--on-surface-muted);">${esc(item.description)}</p>` : ""}
+                <div class="lms-card-actions">
+                  <button class="btn btn-primary btn-xs btn-open-lecture" data-id="${esc(item.id)}" type="button">Học bài giảng</button>
+                  ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-lecture" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : `
+        <section class="card" style="text-align:center;padding:38px;">
+          <p style="margin:0 0 12px;color:var(--on-surface-muted);">Chưa có bài giảng nào.</p>
+          ${canEdit ? `<button class="btn btn-primary" id="btnAddLectureEmpty" type="button">+ Tạo bài giảng đầu tiên</button>` : ""}
+        </section>
+      `}
+    `;
+  }
+
+  function bindLecturesView() {
+    const c = ctx();
+    const btnAdd = document.getElementById("btnAddLecture") || document.getElementById("btnAddLectureEmpty");
+    if (btnAdd) btnAdd.onclick = () => openLectureBuilderModal();
+
+    document.querySelectorAll(".btn-open-lecture").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("lectures")[btn.dataset.id];
+        if (item) openLecturePlayerModal(item);
+      };
+    });
+
+    document.querySelectorAll(".btn-del-lecture").forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm("Xóa bài giảng này?")) return;
+        const id = btn.dataset.id;
+        try {
+          await c.DB.deleteLmsItem("lectures", id);
+          delete c.state.db.lms.lectures[id];
+          c.DB.writeCache(c.state.db);
+          c.showToast("Đã xóa bài giảng.", "success");
+          c.render();
+        } catch (err) {
+          c.showToast("Lỗi xóa: " + err.message, "error");
+        }
+      };
+    });
+  }
+
+  function openLectureBuilderModal() {
+    const c = ctx();
+    const esc = c.esc;
+    const classes = c.getClassesList();
+    const videoQuestions = [];
+
+    c.openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">Tạo bài giảng mới</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <form id="lectureBuilderForm">
+        <div class="form-group">
+          <label class="form-label" for="lecTitle">Tiêu đề bài giảng *</label>
+          <input class="input-control" id="lecTitle" type="text" required placeholder="VD: Bài 1 - Phương trình bậc hai" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="lecClassId">Lớp học</label>
+            <select class="select-control" id="lecClassId">
+              <option value="">Tất cả lớp</option>
+              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="lecSubject">Môn học</label>
+            <input class="input-control" id="lecSubject" type="text" placeholder="VD: Toán, Tin học..." />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="lecType">Hình thức bài giảng *</label>
+          <select class="select-control" id="lecType">
+            <option value="embed">Dạng Nhúng (Video YouTube / Link nhúng bài giảng)</option>
+            <option value="text">Dạng Văn bản (Text)</option>
+            <option value="file">Dạng File (Video MP4, PDF, Tài liệu tải lên)</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="lecEmbedGroup">
+          <label class="form-label" for="lecUrl">Link YouTube hoặc Link nhúng (Embed URL)</label>
+          <input class="input-control" id="lecUrl" type="url" placeholder="https://www.youtube.com/watch?v=... hoặc https://..." />
+        </div>
+
+        <div class="form-group" id="lecFileGroup" style="display:none;">
+          <label class="form-label" for="lecFileInput">Chọn File bài giảng (tối đa 3MB hoặc dán link file bên dưới)</label>
+          <input class="input-control" id="lecFileInput" type="file" accept=".pdf,.mp4,.webm,.png,.jpg,.jpeg,.doc,.docx,.ppt,.pptx" />
+          <div id="lecFileStatus" style="font-size:12px;color:var(--on-surface-muted);margin-top:4px;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="lecDesc">Mô tả ngắn</label>
+          <input class="input-control" id="lecDesc" type="text" placeholder="Tóm tắt nội dung bài giảng..." />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="lecContent">Nội dung văn bản / Ghi chú bài giảng</label>
+          <textarea class="input-control" id="lecContent" rows="4" placeholder="Nhập nội dung bài giảng dạng text..."></textarea>
+        </div>
+
+        <div style="border:1px solid var(--outline);border-radius:14px;padding:12px;background:var(--surface-subtle);margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:13.5px;">Chèn câu hỏi tương tác tại phút:giây thứ n của video</strong>
+            <span class="pill pill-purple" id="vqCountBadge">0 câu</span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="vqTime">Mốc thời gian (phút:giây hoặc giây)</label>
+              <input class="input-control mono" id="vqTime" type="text" placeholder="VD: 01:30 hoặc 90" />
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label class="form-label" for="vqType">Loại câu hỏi</label>
+              <select class="select-control" id="vqType">
+                <option value="mcq">Trắc nghiệm (4 đáp án)</option>
+                <option value="tf">Trắc nghiệm Đúng / Sai</option>
+                <option value="short">Trả lời ngắn</option>
+                <option value="essay">Tự luận</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="vqPrompt" type="text" placeholder="Nội dung câu hỏi..." />
+          </div>
+          <div id="vqAnswerInputs" class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="vqOptions" type="text" placeholder="Các đáp án cách nhau bởi dấu | (thêm * trước đáp án đúng, VD: A|*B|C|D)" />
+          </div>
+          <button class="btn btn-outline btn-xs" id="btnAddVideoQuestion" type="button">+ Chèn câu hỏi vào mốc thời gian</button>
+          <div id="vqListPreview" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
+          <button class="btn btn-primary" type="submit">Lưu bài giảng</button>
+        </div>
+      </form>
+    `, true);
+
+    let uploadedFileData = "";
+    let uploadedFileName = "";
+    let uploadedFileType = "";
+
+    const typeSel = document.getElementById("lecType");
+    const embedGrp = document.getElementById("lecEmbedGroup");
+    const fileGrp = document.getElementById("lecFileGroup");
+    typeSel.onchange = () => {
+      embedGrp.style.display = typeSel.value === "embed" ? "" : "none";
+      fileGrp.style.display = typeSel.value === "file" ? "" : "none";
+    };
+
+    document.getElementById("lecFileInput").onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      if (f.size > 3.2 * 1024 * 1024) {
+        c.showToast("File vượt quá 3MB, vui lòng chọn file nhỏ hơn hoặc dùng link nhúng.", "warning");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        uploadedFileData = reader.result;
+        uploadedFileName = f.name;
+        uploadedFileType = f.type || "";
+        document.getElementById("lecFileStatus").textContent = `Đã tải: ${f.name}`;
+      };
+      reader.readAsDataURL(f);
+    };
+
+    const vqTypeSel = document.getElementById("vqType");
+    const vqAnsBox = document.getElementById("vqAnswerInputs");
+    vqTypeSel.onchange = () => {
+      if (vqTypeSel.value === "mcq") {
+        vqAnsBox.innerHTML = `<input class="input-control" id="vqOptions" type="text" placeholder="Các đáp án cách nhau bởi | (thêm * trước đáp án đúng, VD: 2|*4|6|8)" />`;
+      } else if (vqTypeSel.value === "tf") {
+        vqAnsBox.innerHTML = `
+          <select class="select-control" id="vqTfAns">
+            <option value="Đúng">Đáp án đúng: Đúng</option>
+            <option value="Sai">Đáp án đúng: Sai</option>
+          </select>`;
+      } else if (vqTypeSel.value === "short") {
+        vqAnsBox.innerHTML = `<input class="input-control" id="vqShortAns" type="text" placeholder="Đáp án đúng (trả lời ngắn)..." />`;
+      } else {
+        vqAnsBox.innerHTML = `<div style="font-size:12px;color:var(--on-surface-muted);">Câu hỏi tự luận: học sinh nhập đoạn văn trả lời.</div>`;
+      }
+    };
+
+    const renderVqList = () => {
+      document.getElementById("vqCountBadge").textContent = `${videoQuestions.length} câu`;
+      document.getElementById("vqListPreview").innerHTML = videoQuestions.map((vq, idx) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--surface);border:1px solid var(--outline);border-radius:8px;font-size:12.5px;">
+          <span><strong class="mono">${formatSecToMMSS(vq.timestampSec)}</strong> · [${vq.type.toUpperCase()}] ${esc(vq.prompt)}</span>
+          <button class="btn btn-danger-outline btn-xs btn-rm-vq" data-idx="${idx}" type="button">Xóa</button>
+        </div>
+      `).join("");
+      document.querySelectorAll(".btn-rm-vq").forEach(b => {
+        b.onclick = () => {
+          videoQuestions.splice(Number(b.dataset.idx), 1);
+          renderVqList();
+        };
+      });
+    };
+
+    document.getElementById("btnAddVideoQuestion").onclick = () => {
+      const prompt = document.getElementById("vqPrompt").value.trim();
+      const timestampSec = parseMMSS(document.getElementById("vqTime").value);
+      const qType = vqTypeSel.value;
+      if (!prompt) {
+        c.showToast("Vui lòng nhập nội dung câu hỏi.", "warning");
+        return;
+      }
+      const qObj = { id: c.uid("vq"), timestampSec, type: qType, prompt, options: [], correctAnswer: "" };
+      if (qType === "mcq") {
+        const raw = (document.getElementById("vqOptions")?.value || "").split("|").map(s => s.trim()).filter(Boolean);
+        let correctIdx = 0;
+        qObj.options = raw.map((opt, idx) => {
+          if (opt.startsWith("*")) {
+            correctIdx = idx;
+            return opt.slice(1).trim();
+          }
+          return opt;
+        });
+        qObj.correctIndex = correctIdx;
+        qObj.correctAnswer = qObj.options[correctIdx] || "";
+      } else if (qType === "tf") {
+        qObj.options = ["Đúng", "Sai"];
+        qObj.correctAnswer = document.getElementById("vqTfAns")?.value || "Đúng";
+      } else if (qType === "short") {
+        qObj.correctAnswer = (document.getElementById("vqShortAns")?.value || "").trim();
+      }
+      videoQuestions.push(qObj);
+      videoQuestions.sort((a, b) => a.timestampSec - b.timestampSec);
+      document.getElementById("vqPrompt").value = "";
+      renderVqList();
+    };
+
+    document.getElementById("btnCloseModal").onclick = c.closeModal;
+    document.getElementById("btnCancelModal").onclick = c.closeModal;
+    document.getElementById("lectureBuilderForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const id = c.uid("lec");
+      const payload = {
+        id,
+        title: document.getElementById("lecTitle").value.trim(),
+        classId: document.getElementById("lecClassId").value,
+        subject: document.getElementById("lecSubject").value.trim(),
+        lectureType: typeSel.value,
+        url: document.getElementById("lecUrl").value.trim(),
+        fileData: uploadedFileData,
+        fileName: uploadedFileName,
+        fileType: uploadedFileType,
+        description: document.getElementById("lecDesc").value.trim(),
+        content: document.getElementById("lecContent").value.trim(),
+        videoQuestions,
+        createdAt: Date.now(),
+        createdBy: c.state.auth?.username || "admin"
+      };
+      try {
+        await c.DB.saveLmsItem("lectures", id, payload);
+        if (!c.state.db.lms.lectures) c.state.db.lms.lectures = {};
+        c.state.db.lms.lectures[id] = payload;
+        c.DB.writeCache(c.state.db);
+        c.closeModal();
+        c.showToast("Đã lưu bài giảng.", "success");
+        c.render();
+      } catch (err) {
+        c.showToast("Lỗi lưu bài giảng: " + err.message, "error");
+      }
+    };
+  }
+
+  function openLecturePlayerModal(item) {
+    const c = ctx();
+    const esc = c.esc;
+    cleanupVideoPlayer();
+
+    const ytId = item.lectureType === "embed" ? extractYoutubeId(item.url) : "";
+    const isVideoFile = item.lectureType === "file" && item.fileData && item.fileType.startsWith("video/");
+    const vqs = item.videoQuestions || [];
+
+    let mediaHtml = "";
+    if (ytId) {
+      mediaHtml = `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000;margin-bottom:14px;">
+        <div id="ytPlayerMount" style="position:absolute;inset:0;width:100%;height:100%;"></div>
+      </div>`;
+    } else if (item.lectureType === "embed" && item.url) {
+      mediaHtml = `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;border:1px solid var(--outline);margin-bottom:14px;">
+        <iframe src="${esc(item.url)}" style="position:absolute;inset:0;width:100%;height:100%;border:0;" allowfullscreen></iframe>
+      </div>`;
+    } else if (isVideoFile) {
+      mediaHtml = `<video id="html5LectureVideo" controls style="width:100%;max-height:420px;border-radius:14px;background:#000;margin-bottom:14px;" src="${item.fileData}"></video>`;
+    } else if (item.lectureType === "file" && item.fileData) {
+      mediaHtml = `<div style="margin-bottom:14px;padding:12px;border:1px solid var(--outline);border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span>Tệp bài giảng: <strong>${esc(item.fileName || "Tài liệu")}</strong></span>
+        <a class="btn btn-primary btn-xs" href="${item.fileData}" download="${esc(item.fileName || "baigiang")}">Tải xuống / Xem</a>
+      </div>`;
+    }
+
+    c.openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">${esc(item.title)}</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseLectureModal" type="button">Đóng</button>
+      </div>
+      ${mediaHtml}
+      <div id="videoQuestionPopup" style="display:none;padding:14px;border:2px solid var(--primary);border-radius:14px;background:var(--info-bg);margin-bottom:14px;"></div>
+      ${item.content ? `<div style="white-space:pre-wrap;font-size:14px;line-height:1.6;padding:12px;background:var(--surface-subtle);border-radius:12px;border:1px solid var(--outline);margin-bottom:14px;">${esc(item.content)}</div>` : ""}
+      ${vqs.length ? `
+        <div>
+          <h4 style="margin:0 0 8px;font-size:14px;font-weight:800;">Câu hỏi tương tác trong bài (${vqs.length})</h4>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${vqs.map((vq, idx) => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border:1px solid var(--outline);border-radius:10px;">
+                <span><strong class="mono">${formatSecToMMSS(vq.timestampSec)}</strong> · ${esc(vq.prompt)}</span>
+                <button class="btn btn-outline btn-xs btn-trigger-vq" data-idx="${idx}" type="button">Trả lời</button>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    `, true);
+
+    const closeAll = () => {
+      cleanupVideoPlayer();
+      c.closeModal();
+    };
+    document.getElementById("btnCloseLectureModal").onclick = closeAll;
+
+    const triggeredIds = new Set();
+    const showQuestionOverlay = (vq, resumeFn) => {
+      const box = document.getElementById("videoQuestionPopup");
+      if (!box) return;
+      box.style.display = "block";
+      let inputHtml = "";
+      if (vq.type === "mcq" || vq.type === "tf") {
+        const opts = vq.options?.length ? vq.options : ["Đúng", "Sai"];
+        inputHtml = opts.map((opt, i) => `
+          <label class="quiz-option"><input type="radio" name="vq_ans" value="${esc(opt)}" ${i === 0 ? "checked" : ""} /> <span>${esc(opt)}</span></label>
+        `).join("");
+      } else if (vq.type === "short") {
+        inputHtml = `<input class="input-control" id="vqShortInput" type="text" placeholder="Nhập câu trả lời ngắn..." style="margin-top:8px;" />`;
+      } else {
+        inputHtml = `<textarea class="input-control" id="vqEssayInput" rows="3" placeholder="Nhập bài tự luận của bạn..." style="margin-top:8px;"></textarea>`;
+      }
+      box.innerHTML = `
+        <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:4px;">CÂU HỎI TẠI MỐC ${formatSecToMMSS(vq.timestampSec)}</div>
+        <div style="font-weight:700;margin-bottom:8px;">${esc(vq.prompt)}</div>
+        ${inputHtml}
+        <div style="margin-top:10px;display:flex;gap:8px;">
+          <button class="btn btn-primary btn-xs" id="btnSubmitVq" type="button">Xác nhận &amp; Tiếp tục</button>
+        </div>
+      `;
+      document.getElementById("btnSubmitVq").onclick = () => {
+        if (vq.type === "mcq" || vq.type === "tf") {
+          const picked = box.querySelector('input[name="vq_ans"]:checked')?.value || "";
+          const ok = picked.trim().toLowerCase() === String(vq.correctAnswer || "").trim().toLowerCase();
+          c.showToast(ok ? "Chính xác!" : `Chưa đúng. Đáp án: ${vq.correctAnswer}`, ok ? "success" : "warning");
+        } else if (vq.type === "short") {
+          const ans = (document.getElementById("vqShortInput")?.value || "").trim().toLowerCase();
+          const ok = ans === String(vq.correctAnswer || "").trim().toLowerCase();
+          c.showToast(ok ? "Chính xác!" : `Đáp án gợi ý: ${vq.correctAnswer}`, ok ? "success" : "info");
+        } else {
+          c.showToast("Đã ghi nhận câu trả lời tự luận.", "success");
+        }
+        box.style.display = "none";
+        if (resumeFn) resumeFn();
+      };
+    };
+
+    document.querySelectorAll(".btn-trigger-vq").forEach(btn => {
+      btn.onclick = () => showQuestionOverlay(vqs[Number(btn.dataset.idx)], null);
+    });
+
+    const html5Vid = document.getElementById("html5LectureVideo");
+    if (html5Vid && vqs.length) {
+      html5Vid.ontimeupdate = () => {
+        const cur = Math.floor(html5Vid.currentTime);
+        const match = vqs.find(q => !triggeredIds.has(q.id) && cur >= q.timestampSec && cur <= q.timestampSec + 2);
+        if (match) {
+          triggeredIds.add(match.id);
+          html5Vid.pause();
+          showQuestionOverlay(match, () => html5Vid.play());
+        }
+      };
+    }
+
+    if (ytId) {
+      const mountYt = () => {
+        if (!window.YT || !window.YT.Player) return;
+        ytPlayerInstance = new window.YT.Player("ytPlayerMount", {
+          videoId: ytId,
+          events: {
+            onReady: () => {
+              if (!vqs.length) return;
+              ytPollTimer = setInterval(() => {
+                if (!ytPlayerInstance || !ytPlayerInstance.getCurrentTime) return;
+                const cur = Math.floor(ytPlayerInstance.getCurrentTime());
+                const match = vqs.find(q => !triggeredIds.has(q.id) && cur >= q.timestampSec && cur <= q.timestampSec + 2);
+                if (match) {
+                  triggeredIds.add(match.id);
+                  ytPlayerInstance.pauseVideo();
+                  showQuestionOverlay(match, () => ytPlayerInstance.playVideo());
+                }
+              }, 500);
+            }
+          }
+        });
+      };
+      if (window.YT && window.YT.Player) {
+        mountYt();
+      } else {
+        const tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);
+        window.onYouTubeIframeAPIReady = mountYt;
+      }
+    }
+  }
+
+  // =========================================================
+  // 4. VIRTUAL CLASS (JITSI MEET)
+  // =========================================================
+  function renderVirtualClassView() {
+    const c = ctx();
+    const esc = c.esc;
+    const items = getLmsList("virtual_classes");
+    const canEdit = c.isTeacherOrAdmin();
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Lớp học ảo (Jitsi Meet)</h1>
+          <p class="page-subtitle">Tạo và tham gia phòng học trực tuyến tương tác 1-nhiều qua nền tảng Jitsi.</p>
+        </div>
+        <div class="page-actions">
+          ${canEdit ? `<button class="btn btn-primary" id="btnAddJitsi" type="button">+ Tạo phòng Jitsi</button>` : ""}
+        </div>
+      </div>
+
+      ${items.length ? `
+        <div class="lms-grid">
+          ${items.map(item => `
+            <article class="lms-card" style="--card-accent:#7C3AED;">
+              <div class="lms-card-head">
+                <h3 class="lms-card-title">${esc(item.title)}</h3>
+                <span class="pill pill-purple">Jitsi Meet</span>
+              </div>
+              <div class="lms-card-meta">
+                <span>Lớp: <strong>${esc(classNameOf(item.classId))}</strong></span>
+                <span>Phòng: <strong class="mono">${esc(item.roomName || item.id)}</strong></span>
+                ${item.startTime ? `<span>Giờ: <strong>${esc(item.startTime)}</strong></span>` : ""}
+              </div>
+              ${item.description ? `<p style="margin:0;font-size:13px;color:var(--on-surface-muted);">${esc(item.description)}</p>` : ""}
+              <div class="lms-card-actions">
+                <button class="btn btn-primary btn-xs btn-join-jitsi" data-id="${esc(item.id)}" type="button">Vào phòng Jitsi</button>
+                <a class="btn btn-outline btn-xs" href="https://meet.jit.si/${esc(item.roomName || item.id)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>
+                ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-jitsi" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
+              </div>
+            </article>
+          `).join("")}
+        </div>
+      ` : `
+        <section class="card" style="text-align:center;padding:38px;">
+          <p style="margin:0 0 12px;color:var(--on-surface-muted);">Chưa có phòng học ảo Jitsi nào.</p>
+          ${canEdit ? `<button class="btn btn-primary" id="btnAddJitsiEmpty" type="button">+ Tạo phòng Jitsi đầu tiên</button>` : ""}
+        </section>
+      `}
+    `;
+  }
+
+  function bindVirtualClassView() {
+    const c = ctx();
+    const esc = c.esc;
+    const openCreate = () => {
+      const classes = c.getClassesList();
+      const defaultRoom = `LopHocONha-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      c.openModal(`
+        <div class="modal-head">
+          <h3 class="modal-title">Tạo phòng học ảo Jitsi</h3>
+          <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+        </div>
+        <form id="jitsiForm">
+          <div class="form-group">
+            <label class="form-label" for="jitTitle">Tên buổi học *</label>
+            <input class="input-control" id="jitTitle" type="text" required placeholder="VD: Ôn tập Tin học buổi 1" />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="jitClassId">Lớp học</label>
+              <select class="select-control" id="jitClassId">
+                <option value="">Tất cả lớp</option>
+                ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="jitTime">Thời gian</label>
+              <input class="input-control" id="jitTime" type="text" placeholder="VD: 19:30 hôm nay" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="jitRoom">Mã phòng Jitsi *</label>
+            <input class="input-control mono" id="jitRoom" type="text" required value="${esc(defaultRoom)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="jitDesc">Ghi chú</label>
+            <input class="input-control" id="jitDesc" type="text" placeholder="Nội dung buổi học..." />
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
+            <button class="btn btn-primary" type="submit">Tạo phòng</button>
+          </div>
+        </form>
+      `);
+      document.getElementById("btnCloseModal").onclick = c.closeModal;
+      document.getElementById("btnCancelModal").onclick = c.closeModal;
+      document.getElementById("jitsiForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const id = c.uid("jit");
+        const roomName = document.getElementById("jitRoom").value.trim().replace(/[^A-Za-z0-9_-]/g, "") || defaultRoom;
+        const payload = {
+          id,
+          title: document.getElementById("jitTitle").value.trim(),
+          classId: document.getElementById("jitClassId").value,
+          startTime: document.getElementById("jitTime").value.trim(),
+          roomName,
+          url: `https://meet.jit.si/${roomName}`,
+          description: document.getElementById("jitDesc").value.trim(),
+          createdAt: Date.now(),
+          createdBy: c.state.auth?.username || "admin"
+        };
+        try {
+          await c.DB.saveLmsItem("virtual_classes", id, payload);
+          if (!c.state.db.lms.virtual_classes) c.state.db.lms.virtual_classes = {};
+          c.state.db.lms.virtual_classes[id] = payload;
+          c.DB.writeCache(c.state.db);
+          c.closeModal();
+          c.showToast("Đã tạo phòng học ảo Jitsi.", "success");
+          c.render();
+        } catch (err) {
+          c.showToast("Lỗi lưu: " + err.message, "error");
+        }
+      };
+    };
+
+    const btnAdd = document.getElementById("btnAddJitsi") || document.getElementById("btnAddJitsiEmpty");
+    if (btnAdd) btnAdd.onclick = openCreate;
+
+    document.querySelectorAll(".btn-join-jitsi").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("virtual_classes")[btn.dataset.id];
+        if (!item) return;
+        const room = item.roomName || item.id;
+        const displayName = encodeURIComponent(c.state.auth?.fullName || c.state.auth?.username || "HocVien");
+        const jitsiUrl = `https://meet.jit.si/${room}#userInfo.displayName="${displayName}"`;
+        c.openModal(`
+          <div class="modal-head">
+            <h3 class="modal-title">Phòng Jitsi: ${esc(item.title)}</h3>
+            <div style="display:flex;gap:8px;">
+              <a class="btn btn-outline btn-xs" href="https://meet.jit.si/${esc(room)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>
+              <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Rời phòng</button>
+            </div>
+          </div>
+          <div style="height:72vh;min-height:420px;border-radius:14px;overflow:hidden;border:1px solid var(--outline);background:#000;">
+            <iframe src="${esc(jitsiUrl)}" allow="camera; microphone; fullscreen; display-capture; autoplay" style="width:100%;height:100%;border:0;"></iframe>
+          </div>
+        `, true);
+        document.getElementById("btnCloseModal").onclick = c.closeModal;
+      };
+    });
+
+    document.querySelectorAll(".btn-del-jitsi").forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm("Xóa phòng học ảo này?")) return;
+        const id = btn.dataset.id;
+        try {
+          await c.DB.deleteLmsItem("virtual_classes", id);
+          delete c.state.db.lms.virtual_classes[id];
+          c.DB.writeCache(c.state.db);
+          c.showToast("Đã xóa phòng học ảo.", "success");
+          c.render();
+        } catch (err) {
+          c.showToast("Lỗi xóa: " + err.message, "error");
+        }
+      };
+    });
+  }
+
+  // =========================================================
+  // 5. GRADEBOOK (ĐĐGtx HS1, ĐĐGgk HS2, ĐĐGck HS3 + TỔNG KẾT + XẾP LOẠI)
+  // =========================================================
+  function calcGradeRank(avg) {
+    if (avg === null || isNaN(avg)) return { label: "—", cls: "pill-muted" };
+    if (avg >= 8.0) return { label: "Giỏi", cls: "pill-green" };
+    if (avg >= 6.5) return { label: "Khá", cls: "pill-blue" };
+    if (avg >= 5.0) return { label: "Trung bình", cls: "pill-orange" };
+    return { label: "Yếu", cls: "pill-red" };
+  }
+
+  function renderGradebookView() {
+    const c = ctx();
+    const esc = c.esc;
+    const cls = c.ensureSelectedClass();
+    const canEdit = c.isTeacherOrAdmin();
+    const classes = c.isStudent()
+      ? c.getClassesList().filter(cl => getStudentClassIds().includes(cl.id))
+      : c.getClassesList();
+    const activeCls = classes.find(cl => cl.id === cls?.id) || classes[0] || null;
+    if (activeCls && activeCls.id !== c.state.selectedClassId) {
+      c.state.selectedClassId = activeCls.id;
+    }
+
+    const students = activeCls ? c.getStudentsForClass(activeCls.id) : [];
+    const manualMap = (activeCls && getLmsMap("gradebook_manual")[activeCls.id]) || {};
+    const allSubs = Object.values(getLmsMap("submissions")).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+
+    let displayStudents = students;
+    if (c.isStudent()) {
+      const uname = String(c.state.auth?.username || "").toLowerCase();
+      const scode = String(c.state.auth?.studentCode || "").toLowerCase();
+      const sname = String(c.state.auth?.fullName || "").toLowerCase();
+      displayStudents = students.filter(s =>
+        (uname && String(s.accountUsername || "").toLowerCase() === uname) ||
+        (scode && String(s.studentCode || "").toLowerCase() === scode) ||
+        (sname && String(s.fullName || "").toLowerCase() === sname)
+      );
+    }
+
+    const rowsHtml = displayStudents.map((stu, idx) => {
+      const key = stu.accountUsername || stu.studentCode || stu.id;
+      const man = manualMap[key] || {};
+      const stuSubs = allSubs.filter(sub =>
+        (!activeCls || !sub.classId || sub.classId === activeCls.id) &&
+        ((stu.accountUsername && sub.studentUsername === stu.accountUsername) ||
+         String(sub.studentName || "").toLowerCase() === String(stu.fullName || "").toLowerCase())
+      );
+      const testSubs = stuSubs.filter(s => s.targetType === "test");
+      const examSubs = stuSubs.filter(s => s.targetType === "exam");
+
+      const autoTx = testSubs.length ? Math.round((testSubs.reduce((a, b) => a + Number(b.score || 0), 0) / testSubs.length) * 10) / 10 : "";
+      const autoGk = testSubs.length > 1 ? testSubs[0].score : "";
+      const autoCk = examSubs.length ? examSubs[0].score : "";
+
+      const txVal = man.tx !== undefined && man.tx !== "" ? Number(man.tx) : (autoTx !== "" ? Number(autoTx) : null);
+      const gkVal = man.gk !== undefined && man.gk !== "" ? Number(man.gk) : (autoGk !== "" ? Number(autoGk) : null);
+      const ckVal = man.ck !== undefined && man.ck !== "" ? Number(man.ck) : (autoCk !== "" ? Number(autoCk) : null);
+
+      let wSum = 0;
+      let wTot = 0;
+      if (txVal !== null && !isNaN(txVal)) { wSum += txVal * 1; wTot += 1; }
+      if (gkVal !== null && !isNaN(gkVal)) { wSum += gkVal * 2; wTot += 2; }
+      if (ckVal !== null && !isNaN(ckVal)) { wSum += ckVal * 3; wTot += 3; }
+      const finalAvg = wTot > 0 ? Math.round((wSum / wTot) * 10) / 10 : null;
+      const rank = calcGradeRank(finalAvg);
+
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td class="mono">${esc(stu.studentCode || "—")}</td>
+          <td><strong>${esc(stu.fullName)}</strong></td>
+          <td style="text-align:center;">
+            ${canEdit ? `<input class="input-control gb-inp" data-key="${esc(key)}" data-field="tx" type="number" min="0" max="10" step="0.1" value="${txVal !== null ? txVal : ""}" style="width:76px;height:34px;text-align:center;margin:0 auto;" />` : `<strong>${txVal !== null ? txVal : "—"}</strong>`}
+          </td>
+          <td style="text-align:center;">
+            ${canEdit ? `<input class="input-control gb-inp" data-key="${esc(key)}" data-field="gk" type="number" min="0" max="10" step="0.1" value="${gkVal !== null ? gkVal : ""}" style="width:76px;height:34px;text-align:center;margin:0 auto;" />` : `<strong>${gkVal !== null ? gkVal : "—"}</strong>`}
+          </td>
+          <td style="text-align:center;">
+            ${canEdit ? `<input class="input-control gb-inp" data-key="${esc(key)}" data-field="ck" type="number" min="0" max="10" step="0.1" value="${ckVal !== null ? ckVal : ""}" style="width:76px;height:34px;text-align:center;margin:0 auto;" />` : `<strong>${ckVal !== null ? ckVal : "—"}</strong>`}
+          </td>
+          <td style="text-align:center;"><strong style="font-size:15px;color:var(--primary);">${finalAvg !== null ? finalAvg : "—"}</strong></td>
+          <td style="text-align:center;"><span class="pill ${rank.cls}">${rank.label}</span></td>
+        </tr>
+      `;
+    }).join("");
+
+    let subsToShow = allSubs;
+    if (c.isStudent()) {
+      subsToShow = allSubs.filter(s => s.studentUsername === c.state.auth?.username);
+    }
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Bảng điểm</h1>
+          <p class="page-subtitle">Kết hợp điểm nhập tay và điểm từ bài kiểm tra / kỳ thi trực tuyến (ĐĐGtx hệ số 1, ĐĐGgk hệ số 2, ĐĐGck hệ số 3).</p>
+        </div>
+        <div class="page-actions">
+          ${canEdit && activeCls ? `<button class="btn btn-primary" id="btnSaveGradebook" type="button">Lưu bảng điểm</button>` : ""}
+        </div>
+      </div>
+
+      ${classes.length ? `
+        <section class="card" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <label class="form-label" for="gbClassSelect" style="margin:0;">Chọn lớp:</label>
+            <select class="select-control" id="gbClassSelect" style="max-width:280px;">
+              ${classes.map(cl => `<option value="${esc(cl.id)}" ${cl.id === activeCls?.id ? "selected" : ""}>${esc(cl.name)}</option>`).join("")}
+            </select>
+          </div>
+        </section>
+      ` : ""}
+
+      <section class="card" style="margin-bottom:20px;">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>MÃ HS</th>
+                <th>HỌ VÀ TÊN</th>
+                <th style="text-align:center;">ĐĐGtx<div style="font-size:11px;font-weight:500;">Hệ số 1 · Chuyên cần</div></th>
+                <th style="text-align:center;">ĐĐGgk<div style="font-size:11px;font-weight:500;">Hệ số 2</div></th>
+                <th style="text-align:center;">ĐĐGck<div style="font-size:11px;font-weight:500;">Hệ số 3</div></th>
+                <th style="text-align:center;">Điểm tổng kết</th>
+                <th style="text-align:center;">Xếp loại học sinh</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có học sinh trong lớp này.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header-row">
+          <h2 class="card-title">Lịch sử bài kiểm tra &amp; kỳ thi đã nộp (${subsToShow.length})</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>HỌC SINH</th>
+                <th>BÀI LÀM</th>
+                <th>LOẠI</th>
+                <th>ĐIỂM</th>
+                <th>CHỐNG GIAN LẬN</th>
+                <th>THỜI GIAN NỘP</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${subsToShow.length ? subsToShow.map((s, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td><strong>${esc(s.studentName)}</strong></td>
+                  <td>${esc(s.targetTitle)}</td>
+                  <td><span class="pill ${s.targetType === "exam" ? "pill-rose" : "pill-orange"}">${s.targetType === "exam" ? "Kỳ thi" : "Kiểm tra"}</span></td>
+                  <td><strong style="color:var(--emerald);">${s.score}/${s.maxScore}</strong></td>
+                  <td>${s.tabSwitches ? `<span class="pill pill-red">Chuyển tab: ${s.tabSwitches} lần</span>` : `<span class="pill pill-green">Hợp lệ</span>`}</td>
+                  <td style="font-size:12px;color:var(--on-surface-muted);">${new Date(s.submittedAt).toLocaleString("vi-VN")}</td>
+                </tr>
+              `).join("") : `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có bài nộp trực tuyến.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindGradebookView() {
+    const c = ctx();
+    const sel = document.getElementById("gbClassSelect");
+    if (sel) {
+      sel.onchange = () => {
+        c.state.selectedClassId = sel.value;
+        c.render();
+      };
+    }
+    const btnSave = document.getElementById("btnSaveGradebook");
+    if (btnSave) {
+      btnSave.onclick = async () => {
+        const classId = c.state.selectedClassId;
+        if (!classId) return;
+        const map = {};
+        document.querySelectorAll(".gb-inp").forEach(inp => {
+          const key = inp.dataset.key;
+          const field = inp.dataset.field;
+          if (!map[key]) map[key] = {};
+          map[key][field] = inp.value !== "" ? Number(inp.value) : "";
+        });
+        try {
+          await c.DB.saveLmsItem("gradebook_manual", classId, map);
+          if (!c.state.db.lms.gradebook_manual) c.state.db.lms.gradebook_manual = {};
+          c.state.db.lms.gradebook_manual[classId] = map;
+          c.DB.writeCache(c.state.db);
+          c.showToast("Đã lưu bảng điểm lớp.", "success");
+          c.render();
+        } catch (err) {
+          c.showToast("Lỗi lưu bảng điểm: " + err.message, "error");
+        }
+      };
+    }
+  }
+
+  // =========================================================
+  // 6. TESTS & EXAMS (4 QUESTION TYPES, DOCX/PDF, TIMER, ANTI-CHEAT)
   // =========================================================
   const VIEW_META = {
-    lectures: {
-      col: "lectures",
-      title: "Bài giảng trực tuyến",
-      sub: "Bài giảng trực tuyến để học sinh tự học và giáo viên biên soạn.",
-      addLabel: "+ Thêm bài giảng",
-      accent: "#2563EB",
-      pillClass: "pill-blue"
-    },
-    tasks: {
-      col: "tasks",
-      title: "Nhiệm vụ học tập",
-      sub: "Bài tập và nhiệm vụ tự học được giao theo từng lớp.",
-      addLabel: "+ Giao nhiệm vụ",
-      accent: "#0D9488",
-      pillClass: "pill-teal"
-    },
-    virtual_class: {
-      col: "virtual_classes",
-      title: "Lớp học ảo",
-      sub: "Lớp học ảo tương tác trực tuyến đồng thời 1-nhiều.",
-      addLabel: "+ Tạo lớp học ảo",
-      accent: "#7C3AED",
-      pillClass: "pill-purple"
-    },
-    meetings: {
-      col: "meetings",
-      title: "Họp trực tuyến",
-      sub: "Phòng họp trực tuyến cho giáo viên, phụ trách và học sinh.",
-      addLabel: "+ Tạo cuộc họp",
-      accent: "#4F46E5",
-      pillClass: "pill-blue"
-    },
-    materials: {
-      col: "materials",
-      title: "Kho học liệu",
-      sub: "Kho học liệu, tài liệu tham khảo dùng chung cho từng đơn vị.",
-      addLabel: "+ Thêm học liệu",
-      accent: "#0284C7",
-      pillClass: "pill-blue"
-    },
-    curriculum: {
-      col: "curriculum",
-      title: "Chương trình học",
-      sub: "Khung chương trình và các nội dung tham khảo, bổ trợ.",
-      addLabel: "+ Thêm chương trình",
-      accent: "#C026D3",
-      pillClass: "pill-purple"
-    },
-    schedule: {
-      col: "schedules",
-      title: "Thời khóa biểu",
-      sub: "Xem thời khóa biểu học và thi trực tuyến.",
-      addLabel: "+ Thêm lịch học",
-      accent: "#0D9488",
-      pillClass: "pill-teal"
-    },
-    tests: {
-      col: "tests",
-      title: "Bài kiểm tra",
-      sub: "Ôn luyện, kiểm tra, đánh giá học sinh trực tuyến.",
-      addLabel: "+ Tạo bài kiểm tra",
-      accent: "#EA580C",
-      pillClass: "pill-orange"
-    },
-    exams: {
-      col: "exams",
-      title: "Kỳ thi",
-      sub: "Kỳ thi khảo thí độc lập cấp đơn vị.",
-      addLabel: "+ Tạo kỳ thi",
-      accent: "#E11D48",
-      pillClass: "pill-rose"
-    }
+    tasks: { col: "tasks", title: "Nhiệm vụ học tập", sub: "Bài tập và nhiệm vụ tự học được giao theo từng lớp.", addLabel: "+ Giao nhiệm vụ", accent: "#0D9488", pillClass: "pill-teal" },
+    meetings: { col: "meetings", title: "Họp trực tuyến", sub: "Phòng họp trực tuyến cho giáo viên, phụ trách và học sinh.", addLabel: "+ Tạo cuộc họp", accent: "#4F46E5", pillClass: "pill-blue" },
+    materials: { col: "materials", title: "Kho học liệu", sub: "Kho học liệu, tài liệu tham khảo dùng chung cho từng đơn vị.", addLabel: "+ Thêm học liệu", accent: "#0284C7", pillClass: "pill-blue" },
+    curriculum: { col: "curriculum", title: "Chương trình học", sub: "Khung chương trình và các nội dung tham khảo, bổ trợ.", addLabel: "+ Thêm chương trình", accent: "#C026D3", pillClass: "pill-purple" },
+    schedule: { col: "schedules", title: "Thời khóa biểu", sub: "Xem thời khóa biểu học và thi trực tuyến.", addLabel: "+ Thêm lịch học", accent: "#0D9488", pillClass: "pill-teal" },
+    tests: { col: "tests", title: "Bài kiểm tra", sub: "Ôn luyện, kiểm tra đa dạng câu hỏi, tính giờ, tự chấm & chống gian lận.", addLabel: "+ Tạo bài kiểm tra", accent: "#EA580C", pillClass: "pill-orange" },
+    exams: { col: "exams", title: "Kỳ thi", sub: "Kỳ thi khảo thí trực tuyến có tính giờ, tự chấm & giám sát chống gian lận.", addLabel: "+ Tạo kỳ thi", accent: "#E11D48", pillClass: "pill-rose" }
   };
 
+  function renderQuizListView(viewName) {
+    const c = ctx();
+    const esc = c.esc;
+    const meta = VIEW_META[viewName];
+    const items = getLmsList(meta.col);
+    const canEdit = c.isTeacherOrAdmin();
+    const submissions = Object.values(getLmsMap("submissions"));
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">${esc(meta.title)}</h1>
+          <p class="page-subtitle">${esc(meta.sub)}</p>
+        </div>
+        <div class="page-actions">
+          ${canEdit ? `<button class="btn btn-primary" id="btnAddQuiz" type="button">${esc(meta.addLabel)}</button>` : ""}
+        </div>
+      </div>
+
+      ${items.length ? `
+        <div class="lms-grid">
+          ${items.map(item => {
+            const mySub = submissions.find(s => s.targetId === item.id && s.studentUsername === c.state.auth?.username);
+            const qCount = (item.questions || []).length;
+            const ac = item.antiCheat || {};
+            const acFlags = [
+              ac.requireScreenShare ? "Màn hình" : "",
+              ac.requireCamera ? "Camera" : "",
+              ac.requireMic ? "Mic" : "",
+              ac.detectTabSwitch ? "Chống chuyển tab" : ""
+            ].filter(Boolean);
+            return `
+              <article class="lms-card" style="--card-accent:${meta.accent};">
+                <div class="lms-card-head">
+                  <h3 class="lms-card-title">${esc(item.title)}</h3>
+                  <span class="pill ${meta.pillClass}">${esc(item.subject || "Tổng hợp")}</span>
+                </div>
+                <div class="lms-card-meta">
+                  <span>Lớp: <strong>${esc(classNameOf(item.classId))}</strong></span>
+                  <span>Số câu: <strong>${qCount}</strong></span>
+                  <span>Thời gian: <strong>${item.durationMinutes || 15} phút</strong></span>
+                </div>
+                ${acFlags.length ? `<div style="font-size:11.5px;color:var(--accent-rose);font-weight:600;">Giám sát: ${esc(acFlags.join(" · "))}</div>` : ""}
+                ${mySub ? `<div class="pill pill-green" style="align-self:flex-start;">Đã làm · Điểm: ${mySub.score}/${mySub.maxScore}</div>` : ""}
+                <div class="lms-card-actions">
+                  <button class="btn btn-primary btn-xs btn-take-quiz" data-id="${esc(item.id)}" type="button">
+                    ${c.isStudent() ? (mySub ? "Làm lại" : "Vào làm bài") : "Xem / Làm thử"}
+                  </button>
+                  ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-quiz" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : `
+        <section class="card" style="text-align:center;padding:38px;">
+          <p style="margin:0 0 12px;color:var(--on-surface-muted);">Chưa có ${esc(meta.title.toLowerCase())} nào.</p>
+          ${canEdit ? `<button class="btn btn-primary" id="btnAddQuizEmpty" type="button">${esc(meta.addLabel)}</button>` : ""}
+        </section>
+      `}
+    `;
+  }
+
+  function bindQuizListView(viewName) {
+    const c = ctx();
+    const meta = VIEW_META[viewName];
+    const btnAdd = document.getElementById("btnAddQuiz") || document.getElementById("btnAddQuizEmpty");
+    if (btnAdd) btnAdd.onclick = () => openQuizBuilderModal(viewName);
+
+    document.querySelectorAll(".btn-take-quiz").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap(meta.col)[btn.dataset.id];
+        if (item) openQuizRunnerModal(viewName, item);
+      };
+    });
+
+    document.querySelectorAll(".btn-del-quiz").forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm("Xóa bài này?")) return;
+        const id = btn.dataset.id;
+        try {
+          await c.DB.deleteLmsItem(meta.col, id);
+          delete c.state.db.lms[meta.col][id];
+          c.DB.writeCache(c.state.db);
+          c.showToast("Đã xóa thành công.", "success");
+          c.render();
+        } catch (err) {
+          c.showToast("Lỗi xóa: " + err.message, "error");
+        }
+      };
+    });
+  }
+
+  function parseQuestionsFromText(rawText) {
+    const blocks = String(rawText || "").trim().split(/\n\s*\n/);
+    const questions = [];
+    for (const blk of blocks) {
+      const lines = blk.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) continue;
+      let first = lines[0];
+      let type = "mcq";
+      if (/^\[TF\]/i.test(first)) { type = "tf"; first = first.replace(/^\[TF\]\s*/i, ""); }
+      else if (/^\[SHORT\]/i.test(first)) { type = "short"; first = first.replace(/^\[SHORT\]\s*/i, ""); }
+      else if (/^\[ESSAY\]/i.test(first)) { type = "essay"; first = first.replace(/^\[ESSAY\]\s*/i, ""); }
+
+      if (type === "essay") {
+        questions.push({ type: "essay", prompt: first, options: [], correctAnswer: "" });
+      } else if (type === "short") {
+        questions.push({ type: "short", prompt: first, options: [], correctAnswer: (lines[1] || "").replace(/^\*/, "").trim() });
+      } else if (type === "tf") {
+        const ansLine = (lines.find(l => l.startsWith("*")) || lines[1] || "Đúng").replace(/^\*/, "").trim();
+        questions.push({ type: "tf", prompt: first, options: ["Đúng", "Sai"], correctAnswer: ansLine });
+      } else if (lines.length >= 2) {
+        const options = [];
+        let correctIdx = 0;
+        lines.slice(1).forEach((opt, idx) => {
+          if (opt.startsWith("*")) {
+            correctIdx = idx;
+            options.push(opt.slice(1).trim());
+          } else {
+            options.push(opt);
+          }
+        });
+        questions.push({ type: "mcq", prompt: first, options, correctIndex: correctIdx, correctAnswer: options[correctIdx] || "" });
+      }
+    }
+    return questions;
+  }
+
+  function openQuizBuilderModal(viewName) {
+    const c = ctx();
+    const esc = c.esc;
+    const meta = VIEW_META[viewName];
+    const classes = c.getClassesList();
+
+    c.openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">${esc(meta.addLabel.replace(/^\+\s*/, ""))}</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <form id="quizBuilderForm">
+        <div class="form-group">
+          <label class="form-label" for="qzTitle">Tên bài *</label>
+          <input class="input-control" id="qzTitle" type="text" required placeholder="VD: Kiểm tra 15 phút Chương 1" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="qzClassId">Lớp học</label>
+            <select class="select-control" id="qzClassId">
+              <option value="">Tất cả lớp</option>
+              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="qzSubject">Môn học</label>
+            <input class="input-control" id="qzSubject" type="text" placeholder="VD: Toán, Tin học..." />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="qzDuration">Thời gian làm bài (phút)</label>
+          <input class="input-control" id="qzDuration" type="number" min="1" value="15" />
+        </div>
+
+        <div style="border:1px solid var(--outline);border-radius:12px;padding:12px;background:var(--surface-subtle);margin-bottom:12px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:8px;">Cài đặt chống gian lận (tùy chọn Admin / Phụ trách)</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;">
+            <label class="checkbox-row" style="margin:0;font-size:13px;"><input type="checkbox" id="acScreen" /> <span>Yêu cầu chia sẻ màn hình</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:13px;"><input type="checkbox" id="acCam" /> <span>Yêu cầu bật Camera</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:13px;"><input type="checkbox" id="acMic" /> <span>Yêu cầu bật Micro</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:13px;"><input type="checkbox" id="acTab" checked /> <span>Phát hiện chuyển tab</span></label>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button class="btn btn-outline btn-xs" id="btnDownloadSampleTemplate" type="button">↓ Tải file mẫu câu hỏi (.txt)</button>
+          <label class="btn btn-outline btn-xs" style="cursor:pointer;">
+            ↑ Tải lên file .docx / .pdf / .txt
+            <input id="qzFileUpload" type="file" accept=".docx,.pdf,.txt" hidden />
+          </label>
+          <span id="qzUploadStatus" style="font-size:12px;color:var(--on-surface-muted);align-self:center;"></span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="qzRaw">
+            Câu hỏi (Trắc nghiệm, [TF] Đúng/Sai, [SHORT] Trả lời ngắn, [ESSAY] Tự luận — cách nhau 1 dòng trống):
+          </label>
+          <textarea class="input-control mono" id="qzRaw" rows="8" placeholder="2 + 2 bằng mấy?&#10;3&#10;*4&#10;5&#10;6&#10;&#10;[TF] Trái Đất quay quanh Mặt Trời?&#10;*Đúng&#10;&#10;[SHORT] Thủ đô của Việt Nam là?&#10;Hà Nội&#10;&#10;[ESSAY] Trình bày cảm nhận của em về bài học hôm nay."></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
+          <button class="btn btn-primary" type="submit">Lưu bài</button>
+        </div>
+      </form>
+    `, true);
+
+    let attachedPdfData = "";
+    let attachedPdfName = "";
+
+    document.getElementById("btnDownloadSampleTemplate").onclick = () => {
+      const sample = [
+        "Câu 1: 2 + 2 bằng mấy?",
+        "3",
+        "*4",
+        "5",
+        "6",
+        "",
+        "[TF] Trái Đất quay quanh Mặt Trời?",
+        "*Đúng",
+        "",
+        "[SHORT] Thủ đô của Việt Nam là gì?",
+        "Hà Nội",
+        "",
+        "[ESSAY] Trình bày ngắn gọn suy nghĩ của em về bài học."
+      ].join("\n");
+      const blob = new Blob([sample], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "mau-cau-hoi.txt";
+      a.click();
+    };
+
+    document.getElementById("qzFileUpload").onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const statusEl = document.getElementById("qzUploadStatus");
+      statusEl.textContent = "Đang đọc file...";
+      const lower = file.name.toLowerCase();
+      try {
+        if (lower.endsWith(".txt")) {
+          document.getElementById("qzRaw").value = await file.text();
+          statusEl.textContent = `Đã nạp từ ${file.name}`;
+        } else if (lower.endsWith(".docx") && window.mammoth) {
+          const buf = await file.arrayBuffer();
+          const res = await window.mammoth.extractRawText({ arrayBuffer: buf });
+          document.getElementById("qzRaw").value = res.value || "";
+          statusEl.textContent = `Đã trích xuất từ ${file.name}`;
+        } else if (lower.endsWith(".pdf")) {
+          if (file.size <= 3 * 1024 * 1024) {
+            const reader = new FileReader();
+            reader.onload = () => {
+              attachedPdfData = reader.result;
+              attachedPdfName = file.name;
+            };
+            reader.readAsDataURL(file);
+          }
+          if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+            const buf = await file.arrayBuffer();
+            const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+            let fullText = "";
+            for (let p = 1; p <= pdf.numPages; p++) {
+              const page = await pdf.getPage(p);
+              const content = await page.getTextContent();
+              fullText += content.items.map(it => it.str).join(" ") + "\n\n";
+            }
+            if (fullText.trim()) {
+              document.getElementById("qzRaw").value = fullText.trim();
+            }
+            statusEl.textContent = `Đã tải PDF: ${file.name}`;
+          }
+        }
+      } catch (err) {
+        statusEl.textContent = "Lỗi đọc file: " + err.message;
+      }
+    };
+
+    document.getElementById("btnCloseModal").onclick = c.closeModal;
+    document.getElementById("btnCancelModal").onclick = c.closeModal;
+    document.getElementById("quizBuilderForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const questions = parseQuestionsFromText(document.getElementById("qzRaw").value);
+      if (!questions.length && !attachedPdfData) {
+        c.showToast("Vui lòng nhập ít nhất 1 câu hỏi hoặc tải lên file PDF.", "warning");
+        return;
+      }
+      const id = c.uid(meta.col.slice(0, 3));
+      const payload = {
+        id,
+        title: document.getElementById("qzTitle").value.trim(),
+        classId: document.getElementById("qzClassId").value,
+        subject: document.getElementById("qzSubject").value.trim(),
+        durationMinutes: Number(document.getElementById("qzDuration").value) || 15,
+        antiCheat: {
+          requireScreenShare: document.getElementById("acScreen").checked,
+          requireCamera: document.getElementById("acCam").checked,
+          requireMic: document.getElementById("acMic").checked,
+          detectTabSwitch: document.getElementById("acTab").checked
+        },
+        attachedPdfData,
+        attachedPdfName,
+        questions,
+        createdAt: Date.now(),
+        createdBy: c.state.auth?.username || "admin"
+      };
+      try {
+        await c.DB.saveLmsItem(meta.col, id, payload);
+        if (!c.state.db.lms[meta.col]) c.state.db.lms[meta.col] = {};
+        c.state.db.lms[meta.col][id] = payload;
+        c.DB.writeCache(c.state.db);
+        c.closeModal();
+        c.showToast(`Đã tạo bài với ${questions.length} câu hỏi.`, "success");
+        c.render();
+      } catch (err) {
+        c.showToast("Lỗi lưu bài: " + err.message, "error");
+      }
+    };
+  }
+
+  async function openQuizRunnerModal(viewName, item) {
+    const c = ctx();
+    const esc = c.esc;
+    cleanupExamResources();
+
+    const ac = item.antiCheat || {};
+    let tabSwitches = 0;
+
+    // Anti-cheat permission checks before starting
+    if (c.isStudent()) {
+      try {
+        if (ac.requireCamera || ac.requireMic) {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: Boolean(ac.requireCamera),
+            audio: Boolean(ac.requireMic)
+          });
+          activeMediaStreams.push(stream);
+        }
+        if (ac.requireScreenShare) {
+          const scr = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          activeMediaStreams.push(scr);
+        }
+      } catch {
+        cleanupExamResources();
+        c.showToast("Bài này yêu cầu cấp quyền Camera / Micro / Chia sẻ màn hình để chống gian lận!", "error");
+        return;
+      }
+    }
+
+    const questions = item.questions || [];
+    let secondsLeft = (item.durationMinutes || 15) * 60;
+
+    c.openModal(`
+      <div class="modal-head">
+        <div>
+          <h3 class="modal-title">${esc(item.title)}</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <span class="pill pill-orange mono" id="quizTimerBadge">⏱ ${formatSecToMMSS(secondsLeft)}</span>
+            ${ac.requireCamera ? `<span class="pill pill-purple">CAM ON</span>` : ""}
+            ${ac.requireMic ? `<span class="pill pill-blue">MIC ON</span>` : ""}
+            ${ac.requireScreenShare ? `<span class="pill pill-teal">SCREEN ON</span>` : ""}
+            ${ac.detectTabSwitch ? `<span class="pill pill-green" id="tabSwitchBadge">Chuyển tab: 0</span>` : ""}
+          </div>
+        </div>
+        <button class="btn btn-outline btn-xs" id="btnCloseQuizRunner" type="button">Đóng</button>
+      </div>
+      ${item.attachedPdfData ? `
+        <div style="margin-bottom:12px;padding:10px;border:1px solid var(--outline);border-radius:12px;display:flex;justify-content:space-between;align-items:center;">
+          <span>Đề thi PDF: <strong>${esc(item.attachedPdfName || "DeThi.pdf")}</strong></span>
+          <a class="btn btn-outline btn-xs" href="${item.attachedPdfData}" download="${esc(item.attachedPdfName || "dethi.pdf")}">Tải đề PDF</a>
+        </div>
+      ` : ""}
+      <form id="quizRunnerForm">
+        ${questions.map((q, qi) => {
+          const qType = q.type || "mcq";
+          let bodyHtml = "";
+          if (qType === "mcq" || qType === "tf") {
+            const opts = q.options?.length ? q.options : ["Đúng", "Sai"];
+            bodyHtml = opts.map((opt, oi) => `
+              <label class="quiz-option">
+                <input type="radio" name="q_${qi}" value="${esc(opt)}" />
+                <span>${esc(opt)}</span>
+              </label>
+            `).join("");
+          } else if (qType === "short") {
+            bodyHtml = `<input class="input-control" name="q_${qi}" type="text" placeholder="Nhập câu trả lời ngắn..." style="margin-top:8px;" />`;
+          } else {
+            bodyHtml = `<textarea class="input-control" name="q_${qi}" rows="3" placeholder="Nhập bài tự luận..." style="margin-top:8px;"></textarea>`;
+          }
+          return `
+            <div class="quiz-question-box">
+              <div style="font-weight:700;">Câu ${qi + 1} <span class="pill pill-muted" style="font-size:10.5px;">${qType.toUpperCase()}</span>: ${esc(q.prompt)}</div>
+              ${bodyHtml}
+            </div>
+          `;
+        }).join("")}
+        <div class="modal-footer">
+          <button class="btn btn-outline" id="btnCancelQuizRunner" type="button">Hủy</button>
+          <button class="btn btn-primary" type="submit">Nộp bài &amp; Chấm điểm</button>
+        </div>
+      </form>
+    `, true);
+
+    const submitQuiz = async () => {
+      let autoCorrect = 0;
+      let autoGradableCount = 0;
+      const answers = [];
+      questions.forEach((q, qi) => {
+        const qType = q.type || "mcq";
+        let val = "";
+        if (qType === "mcq" || qType === "tf") {
+          val = document.querySelector(`input[name="q_${qi}"]:checked`)?.value || "";
+          autoGradableCount++;
+          if (val.trim().toLowerCase() === String(q.correctAnswer || "").trim().toLowerCase()) {
+            autoCorrect++;
+          }
+        } else if (qType === "short") {
+          val = document.querySelector(`input[name="q_${qi}"]`)?.value || "";
+          autoGradableCount++;
+          if (val.trim().toLowerCase() === String(q.correctAnswer || "").trim().toLowerCase()) {
+            autoCorrect++;
+          }
+        } else {
+          val = document.querySelector(`textarea[name="q_${qi}"]`)?.value || "";
+        }
+        answers.push({ prompt: q.prompt, type: qType, answer: val });
+      });
+
+      const score10 = autoGradableCount ? Math.round((autoCorrect / autoGradableCount) * 100) / 10 : 0;
+      const subId = c.uid("sub");
+      const sub = {
+        id: subId,
+        targetType: viewName === "exams" ? "exam" : "test",
+        targetId: item.id,
+        targetTitle: item.title,
+        classId: item.classId || "",
+        studentUsername: c.state.auth?.username || "unknown",
+        studentName: c.state.auth?.fullName || c.state.auth?.username || "Học sinh",
+        score: score10,
+        maxScore: 10,
+        correctCount: autoCorrect,
+        totalQuestions: questions.length,
+        tabSwitches,
+        answers,
+        submittedAt: Date.now()
+      };
+      cleanupExamResources();
+      try {
+        await c.DB.saveLmsItem("submissions", subId, sub);
+        if (!c.state.db.lms.submissions) c.state.db.lms.submissions = {};
+        c.state.db.lms.submissions[subId] = sub;
+        c.DB.writeCache(c.state.db);
+        c.closeModal();
+        c.playBeep(true);
+        c.showToast(`Đã nộp bài! Tự chấm: ${autoCorrect}/${autoGradableCount} câu (${score10}/10 điểm).`, "success");
+        c.render();
+      } catch (err) {
+        c.showToast("Lỗi lưu bài làm: " + err.message, "error");
+      }
+    };
+
+    if (ac.detectTabSwitch) {
+      activeTabSwitchHandler = () => {
+        if (document.hidden) {
+          tabSwitches++;
+          const badge = document.getElementById("tabSwitchBadge");
+          if (badge) {
+            badge.textContent = `Chuyển tab: ${tabSwitches}`;
+            badge.className = "pill pill-red";
+          }
+          c.showToast(`Cảnh báo: Phát hiện chuyển tab (${tabSwitches} lần)!`, "warning");
+        }
+      };
+      document.addEventListener("visibilitychange", activeTabSwitchHandler);
+    }
+
+    activeQuizTimer = setInterval(() => {
+      secondsLeft--;
+      const tBadge = document.getElementById("quizTimerBadge");
+      if (tBadge) tBadge.textContent = `⏱ ${formatSecToMMSS(secondsLeft)}`;
+      if (secondsLeft <= 0) {
+        submitQuiz();
+      }
+    }, 1000);
+
+    document.getElementById("btnCloseQuizRunner").onclick = () => { cleanupExamResources(); c.closeModal(); };
+    document.getElementById("btnCancelQuizRunner").onclick = () => { cleanupExamResources(); c.closeModal(); };
+    document.getElementById("quizRunnerForm").onsubmit = (e) => {
+      e.preventDefault();
+      submitQuiz();
+    };
+  }
+
+  // =========================================================
+  // 7. SIMPLE COLLECTIONS & ONLINE HUB
+  // =========================================================
   function renderSimpleCollectionView(viewName) {
     const c = ctx();
     const esc = c.esc;
@@ -535,7 +1855,7 @@
             <article class="lms-card" style="--card-accent:${meta.accent};">
               <div class="lms-card-head">
                 <h3 class="lms-card-title">${esc(item.title)}</h3>
-                <span class="pill ${meta.pillClass}">${esc(item.subject || item.dayOfWeek || item.category || "Chung")}</span>
+                <span class="pill ${meta.pillClass}">${esc(item.subject || item.category || "Chung")}</span>
               </div>
               <div class="lms-card-meta">
                 <span>Lớp: <strong>${esc(classNameOf(item.classId))}</strong></span>
@@ -611,7 +1931,7 @@
     const classes = c.getClassesList();
     const isSchedule = viewName === "schedule";
     const isTask = viewName === "tasks";
-    const isRoom = viewName === "virtual_class" || viewName === "meetings";
+    const isRoom = viewName === "meetings";
 
     c.openModal(`
       <div class="modal-head">
@@ -636,26 +1956,11 @@
             <input class="input-control" id="lmsSubject" type="text" placeholder="${isSchedule ? "VD: Thứ 2" : "VD: Toán, Tin học..."}" />
           </div>
         </div>
-        ${isSchedule ? `
-          <div class="form-group">
-            <label class="form-label" for="lmsTimeSlot">Khung giờ</label>
-            <input class="input-control" id="lmsTimeSlot" type="text" placeholder="VD: 19:30 - 21:00" />
-          </div>
-        ` : ""}
-        ${isTask ? `
-          <div class="form-group">
-            <label class="form-label" for="lmsDueDate">Hạn hoàn thành</label>
-            <input class="input-control" id="lmsDueDate" type="date" />
-          </div>
-        ` : ""}
-        ${isRoom ? `
-          <div class="form-group">
-            <label class="form-label" for="lmsStartTime">Thời gian bắt đầu</label>
-            <input class="input-control" id="lmsStartTime" type="text" placeholder="VD: 20:00 tối nay" />
-          </div>
-        ` : ""}
+        ${isSchedule ? `<div class="form-group"><label class="form-label" for="lmsTimeSlot">Khung giờ</label><input class="input-control" id="lmsTimeSlot" type="text" placeholder="VD: 19:30 - 21:00" /></div>` : ""}
+        ${isTask ? `<div class="form-group"><label class="form-label" for="lmsDueDate">Hạn hoàn thành</label><input class="input-control" id="lmsDueDate" type="date" /></div>` : ""}
+        ${isRoom ? `<div class="form-group"><label class="form-label" for="lmsStartTime">Thời gian bắt đầu</label><input class="input-control" id="lmsStartTime" type="text" placeholder="VD: 20:00 tối nay" /></div>` : ""}
         <div class="form-group">
-          <label class="form-label" for="lmsUrl">Đường dẫn (Video / Meet / Tài liệu)</label>
+          <label class="form-label" for="lmsUrl">Đường dẫn (Meet / Tài liệu)</label>
           <input class="input-control" id="lmsUrl" type="url" placeholder="https://..." />
         </div>
         <div class="form-group">
@@ -664,7 +1969,7 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="lmsContent">Nội dung chi tiết (nếu có)</label>
-          <textarea class="input-control" id="lmsContent" rows="4" placeholder="Nhập nội dung bài giảng / hướng dẫn..."></textarea>
+          <textarea class="input-control" id="lmsContent" rows="4" placeholder="Nhập nội dung..."></textarea>
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
@@ -705,317 +2010,10 @@
     };
   }
 
-  // =========================================================
-  // 4. TESTS & EXAMS (QUIZ BUILDER + RUNNER + AUTO-GRADING)
-  // =========================================================
-  function renderQuizListView(viewName) {
-    const c = ctx();
-    const esc = c.esc;
-    const meta = VIEW_META[viewName];
-    const items = getLmsList(meta.col);
-    const canEdit = c.isTeacherOrAdmin();
-    const submissions = Object.values(getLmsMap("submissions"));
-
-    return `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">${esc(meta.title)}</h1>
-          <p class="page-subtitle">${esc(meta.sub)}</p>
-        </div>
-        <div class="page-actions">
-          ${canEdit ? `<button class="btn btn-primary" id="btnAddQuiz" type="button">${esc(meta.addLabel)}</button>` : ""}
-        </div>
-      </div>
-
-      ${items.length ? `
-        <div class="lms-grid">
-          ${items.map(item => {
-            const mySub = submissions.find(s => s.targetId === item.id && s.studentUsername === c.state.auth?.username);
-            const qCount = (item.questions || []).length;
-            return `
-              <article class="lms-card" style="--card-accent:${meta.accent};">
-                <div class="lms-card-head">
-                  <h3 class="lms-card-title">${esc(item.title)}</h3>
-                  <span class="pill ${meta.pillClass}">${esc(item.subject || "Tổng hợp")}</span>
-                </div>
-                <div class="lms-card-meta">
-                  <span>Lớp: <strong>${esc(classNameOf(item.classId))}</strong></span>
-                  <span>Số câu: <strong>${qCount}</strong></span>
-                  <span>Thời gian: <strong>${item.durationMinutes || 15} phút</strong></span>
-                </div>
-                ${mySub ? `<div class="pill pill-green" style="align-self:flex-start;">Đã làm · Điểm: ${mySub.score}/${mySub.maxScore}</div>` : ""}
-                <div class="lms-card-actions">
-                  <button class="btn btn-primary btn-xs btn-take-quiz" data-id="${esc(item.id)}" type="button">
-                    ${c.isStudent() ? (mySub ? "Làm lại" : "Vào làm bài") : "Xem / Làm thử"}
-                  </button>
-                  ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-quiz" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
-                </div>
-              </article>
-            `;
-          }).join("")}
-        </div>
-      ` : `
-        <section class="card" style="text-align:center;padding:38px;">
-          <p style="margin:0 0 12px;color:var(--on-surface-muted);">Chưa có ${esc(meta.title.toLowerCase())} nào.</p>
-          ${canEdit ? `<button class="btn btn-primary" id="btnAddQuizEmpty" type="button">${esc(meta.addLabel)}</button>` : ""}
-        </section>
-      `}
-    `;
-  }
-
-  function bindQuizListView(viewName) {
-    const c = ctx();
-    const meta = VIEW_META[viewName];
-    const btnAdd = document.getElementById("btnAddQuiz") || document.getElementById("btnAddQuizEmpty");
-    if (btnAdd) btnAdd.onclick = () => openQuizBuilderModal(viewName);
-
-    document.querySelectorAll(".btn-take-quiz").forEach(btn => {
-      btn.onclick = () => {
-        const item = getLmsMap(meta.col)[btn.dataset.id];
-        if (item) openQuizRunnerModal(viewName, item);
-      };
-    });
-
-    document.querySelectorAll(".btn-del-quiz").forEach(btn => {
-      btn.onclick = async () => {
-        if (!confirm("Xóa bài này?")) return;
-        const id = btn.dataset.id;
-        try {
-          await c.DB.deleteLmsItem(meta.col, id);
-          delete c.state.db.lms[meta.col][id];
-          c.DB.writeCache(c.state.db);
-          c.showToast("Đã xóa thành công.", "success");
-          c.render();
-        } catch (err) {
-          c.showToast("Lỗi xóa: " + err.message, "error");
-        }
-      };
-    });
-  }
-
-  function openQuizBuilderModal(viewName) {
-    const c = ctx();
-    const esc = c.esc;
-    const meta = VIEW_META[viewName];
-    const classes = c.getClassesList();
-
-    c.openModal(`
-      <div class="modal-head">
-        <h3 class="modal-title">${esc(meta.addLabel.replace(/^\+\s*/, ""))}</h3>
-        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
-      </div>
-      <form id="quizBuilderForm">
-        <div class="form-group">
-          <label class="form-label" for="qzTitle">Tên bài *</label>
-          <input class="input-control" id="qzTitle" type="text" required placeholder="VD: Kiểm tra 15 phút Chương 1" />
-        </div>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label class="form-label" for="qzClassId">Lớp học</label>
-            <select class="select-control" id="qzClassId">
-              <option value="">Tất cả lớp</option>
-              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="qzSubject">Môn học</label>
-            <input class="input-control" id="qzSubject" type="text" placeholder="VD: Toán, Tin học..." />
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="qzDuration">Thời gian (phút)</label>
-          <input class="input-control" id="qzDuration" type="number" min="1" value="15" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="qzRaw">
-            Danh sách câu hỏi trắc nghiệm (mỗi câu 1 khối, cách nhau bởi dòng trống; dòng có dấu * ở đầu là đáp án đúng):
-          </label>
-          <textarea class="input-control mono" id="qzRaw" rows="8" required placeholder="2 + 2 bằng mấy?&#10;3&#10;*4&#10;5&#10;6&#10;&#10;Thủ đô của Việt Nam là?&#10;*Hà Nội&#10;Đà Nẵng&#10;TP.HCM"></textarea>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
-          <button class="btn btn-primary" type="submit">Lưu bài</button>
-        </div>
-      </form>
-    `, true);
-    document.getElementById("btnCloseModal").onclick = c.closeModal;
-    document.getElementById("btnCancelModal").onclick = c.closeModal;
-    document.getElementById("quizBuilderForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const blocks = document.getElementById("qzRaw").value.trim().split(/\n\s*\n/);
-      const questions = [];
-      for (const blk of blocks) {
-        const lines = blk.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-        if (lines.length < 2) continue;
-        const prompt = lines[0];
-        const options = [];
-        let correctIndex = 0;
-        lines.slice(1).forEach((opt, idx) => {
-          if (opt.startsWith("*")) {
-            correctIndex = idx;
-            options.push(opt.slice(1).trim());
-          } else {
-            options.push(opt);
-          }
-        });
-        questions.push({ prompt, options, correctIndex });
-      }
-      if (!questions.length) {
-        c.showToast("Vui lòng nhập ít nhất 1 câu hỏi hợp lệ.", "warning");
-        return;
-      }
-      const id = c.uid(meta.col.slice(0, 3));
-      const payload = {
-        id,
-        title: document.getElementById("qzTitle").value.trim(),
-        classId: document.getElementById("qzClassId").value,
-        subject: document.getElementById("qzSubject").value.trim(),
-        durationMinutes: Number(document.getElementById("qzDuration").value) || 15,
-        questions,
-        createdAt: Date.now(),
-        createdBy: c.state.auth?.username || "admin"
-      };
-      try {
-        await c.DB.saveLmsItem(meta.col, id, payload);
-        if (!c.state.db.lms[meta.col]) c.state.db.lms[meta.col] = {};
-        c.state.db.lms[meta.col][id] = payload;
-        c.DB.writeCache(c.state.db);
-        c.closeModal();
-        c.showToast(`Đã tạo bài với ${questions.length} câu hỏi.`, "success");
-        c.render();
-      } catch (err) {
-        c.showToast("Lỗi lưu bài: " + err.message, "error");
-      }
-    };
-  }
-
-  function openQuizRunnerModal(viewName, item) {
-    const c = ctx();
-    const esc = c.esc;
-    const questions = item.questions || [];
-    c.openModal(`
-      <div class="modal-head">
-        <h3 class="modal-title">${esc(item.title)}</h3>
-        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
-      </div>
-      <form id="quizRunnerForm">
-        ${questions.map((q, qi) => `
-          <div class="quiz-question-box">
-            <div style="font-weight:700;">Câu ${qi + 1}: ${esc(q.prompt)}</div>
-            ${q.options.map((opt, oi) => `
-              <label class="quiz-option">
-                <input type="radio" name="q_${qi}" value="${oi}" required />
-                <span>${esc(opt)}</span>
-              </label>
-            `).join("")}
-          </div>
-        `).join("")}
-        <div class="modal-footer">
-          <button class="btn btn-outline" id="btnCancelModal" type="button">Đóng</button>
-          <button class="btn btn-primary" type="submit">Nộp bài &amp; Chấm điểm</button>
-        </div>
-      </form>
-    `, true);
-    document.getElementById("btnCloseModal").onclick = c.closeModal;
-    document.getElementById("btnCancelModal").onclick = c.closeModal;
-    document.getElementById("quizRunnerForm").onsubmit = async (e) => {
-      e.preventDefault();
-      let correct = 0;
-      questions.forEach((q, qi) => {
-        const picked = document.querySelector(`input[name="q_${qi}"]:checked`);
-        if (picked && Number(picked.value) === q.correctIndex) correct++;
-      });
-      const score10 = questions.length ? Math.round((correct / questions.length) * 100) / 10 : 0;
-      const subId = c.uid("sub");
-      const sub = {
-        id: subId,
-        targetType: viewName === "exams" ? "exam" : "test",
-        targetId: item.id,
-        targetTitle: item.title,
-        classId: item.classId || "",
-        studentUsername: c.state.auth?.username || "unknown",
-        studentName: c.state.auth?.fullName || c.state.auth?.username || "Học sinh",
-        score: score10,
-        maxScore: 10,
-        correctCount: correct,
-        totalQuestions: questions.length,
-        submittedAt: Date.now()
-      };
-      try {
-        await c.DB.saveLmsItem("submissions", subId, sub);
-        if (!c.state.db.lms.submissions) c.state.db.lms.submissions = {};
-        c.state.db.lms.submissions[subId] = sub;
-        c.DB.writeCache(c.state.db);
-        c.closeModal();
-        c.playBeep(true);
-        c.showToast(`Đã nộp bài! Kết quả: ${correct}/${questions.length} câu đúng (${score10}/10 điểm).`, "success");
-        c.render();
-      } catch (err) {
-        c.showToast("Lỗi lưu bài làm: " + err.message, "error");
-      }
-    };
-  }
-
-  // =========================================================
-  // 5. GRADEBOOK & ONLINE HUB VIEWS
-  // =========================================================
-  function renderGradebookView() {
-    const c = ctx();
-    const esc = c.esc;
-    let subs = Object.values(getLmsMap("submissions")).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
-    if (c.isStudent()) {
-      subs = subs.filter(s => s.studentUsername === c.state.auth?.username);
-    }
-
-    return `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Bảng điểm trực tuyến</h1>
-          <p class="page-subtitle">${c.isStudent() ? "Xem bảng điểm các bài kiểm tra và kỳ thi bạn đã hoàn thành." : "Tổng hợp bảng điểm làm bài kiểm tra và kỳ thi của tất cả học sinh."}</p>
-        </div>
-      </div>
-
-      <section class="card">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>STT</th>
-                <th>HỌC SINH</th>
-                <th>BÀI KIỂM TRA / KỲ THI</th>
-                <th>LOẠI</th>
-                <th>ĐIỂM</th>
-                <th>SỐ CÂU ĐÚNG</th>
-                <th>THỜI GIAN NỘP</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${subs.length ? subs.map((s, idx) => `
-                <tr>
-                  <td>${idx + 1}</td>
-                  <td><strong>${esc(s.studentName)}</strong></td>
-                  <td>${esc(s.targetTitle)}</td>
-                  <td><span class="pill ${s.targetType === "exam" ? "pill-rose" : "pill-orange"}">${s.targetType === "exam" ? "Kỳ thi" : "Kiểm tra"}</span></td>
-                  <td><strong style="font-size:15px;color:var(--emerald);">${s.score}/${s.maxScore}</strong></td>
-                  <td>${s.correctCount}/${s.totalQuestions}</td>
-                  <td style="font-size:12px;color:var(--on-surface-muted);">${new Date(s.submittedAt).toLocaleString("vi-VN")}</td>
-                </tr>
-              `).join("") : `
-                <tr>
-                  <td colspan="7" style="text-align:center;padding:28px;color:var(--on-surface-muted);">Chưa có dữ liệu điểm bài làm trực tuyến.</td>
-                </tr>
-              `}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    `;
-  }
-
   function renderOnlineHubView() {
     const c = ctx();
     const esc = c.esc;
-    const hubTiles = FEATURE_TILES.filter(t => ["lectures", "tests", "virtual_class", "exams", "tasks", "gradebook"].includes(t.view));
+    const hubTiles = FEATURE_TILES.filter(t => ["lectures", "tests", "virtual_class", "exams", "gradebook"].includes(t.view));
     return `
       <div class="page-header">
         <div>
@@ -1045,6 +2043,8 @@
     render(viewName) {
       if (viewName === "overview") return renderOverview();
       if (viewName === "student_qr") return renderStudentQrView();
+      if (viewName === "lectures") return renderLecturesView();
+      if (viewName === "virtual_class") return renderVirtualClassView();
       if (viewName === "gradebook") return renderGradebookView();
       if (viewName === "online_hub") return renderOnlineHubView();
       if (viewName === "tests" || viewName === "exams") return renderQuizListView(viewName);
@@ -1054,6 +2054,9 @@
     bind(viewName) {
       if (viewName === "overview") return bindOverview();
       if (viewName === "student_qr") return bindStudentQrView();
+      if (viewName === "lectures") return bindLecturesView();
+      if (viewName === "virtual_class") return bindVirtualClassView();
+      if (viewName === "gradebook") return bindGradebookView();
       if (viewName === "online_hub") return bindOverview();
       if (viewName === "tests" || viewName === "exams") return bindQuizListView(viewName);
       if (VIEW_META[viewName]) return bindSimpleCollectionView(viewName);
