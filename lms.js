@@ -22,6 +22,8 @@
   let activeTabSwitchHandler = null;
   let ytPlayerInstance = null;
   let ytPollTimer = null;
+  let jitsiApiInstance = null;
+  let activeGradebookSem = "hk1"; // hk1 | hk2 | year
 
   function ctx() {
     return window.AppCtx;
@@ -741,9 +743,9 @@
         </div>
 
         <div style="border:1px solid var(--outline);border-radius:14px;padding:12px;background:var(--surface-subtle);margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
             <strong style="font-size:13.5px;">Chèn câu hỏi tương tác tại phút:giây thứ n của video</strong>
-            <span class="pill pill-purple" id="vqCountBadge">0 câu</span>
+            <span class="pill pill-orange" id="vqCountBadge">0 câu</span>
           </div>
           <div class="form-grid-2">
             <div class="form-group" style="margin-bottom:8px;">
@@ -753,21 +755,16 @@
             <div class="form-group" style="margin-bottom:8px;">
               <label class="form-label" for="vqType">Loại câu hỏi</label>
               <select class="select-control" id="vqType">
-                <option value="mcq">Trắc nghiệm (4 đáp án)</option>
-                <option value="tf">Trắc nghiệm Đúng / Sai</option>
-                <option value="short">Trả lời ngắn</option>
-                <option value="essay">Tự luận</option>
+                <option value="mcq">Trắc nghiệm nhiều phương án (A, B, C, D)</option>
+                <option value="tf">Trắc nghiệm Đúng / Sai (a, b, c, d)</option>
+                <option value="short">Trắc nghiệm trả lời ngắn</option>
+                <option value="essay">Tự luận (GV chấm)</option>
               </select>
             </div>
           </div>
-          <div class="form-group" style="margin-bottom:8px;">
-            <input class="input-control" id="vqPrompt" type="text" placeholder="Nội dung câu hỏi..." />
-          </div>
-          <div id="vqAnswerInputs" class="form-group" style="margin-bottom:8px;">
-            <input class="input-control" id="vqOptions" type="text" placeholder="Các đáp án cách nhau bởi dấu | (thêm * trước đáp án đúng, VD: A|*B|C|D)" />
-          </div>
-          <button class="btn btn-outline btn-xs" id="btnAddVideoQuestion" type="button">+ Chèn câu hỏi vào mốc thời gian</button>
-          <div id="vqListPreview" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>
+          <div id="vqVisualFields"></div>
+          <button class="btn btn-outline btn-xs" id="btnAddVideoQuestion" type="button" style="margin-top:8px;">+ Chèn câu hỏi vào mốc thời gian</button>
+          <div id="vqListPreview" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
         </div>
 
         <div class="modal-footer">
@@ -807,22 +804,87 @@
     };
 
     const vqTypeSel = document.getElementById("vqType");
-    const vqAnsBox = document.getElementById("vqAnswerInputs");
-    vqTypeSel.onchange = () => {
-      if (vqTypeSel.value === "mcq") {
-        vqAnsBox.innerHTML = `<input class="input-control" id="vqOptions" type="text" placeholder="Các đáp án cách nhau bởi | (thêm * trước đáp án đúng, VD: 2|*4|6|8)" />`;
-      } else if (vqTypeSel.value === "tf") {
-        vqAnsBox.innerHTML = `
-          <select class="select-control" id="vqTfAns">
-            <option value="Đúng">Đáp án đúng: Đúng</option>
-            <option value="Sai">Đáp án đúng: Sai</option>
-          </select>`;
-      } else if (vqTypeSel.value === "short") {
-        vqAnsBox.innerHTML = `<input class="input-control" id="vqShortAns" type="text" placeholder="Đáp án đúng (trả lời ngắn)..." />`;
+    const vqFieldsBox = document.getElementById("vqVisualFields");
+    const renderVisualFields = (container, qType, prefix) => {
+      if (qType === "mcq") {
+        container.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="${prefix}Prompt" type="text" placeholder="Nhập nội dung câu hỏi..." />
+          </div>
+          <div class="form-grid-2" style="gap:8px;">
+            ${["A", "B", "C", "D"].map((lbl, idx) => `
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="radio" name="${prefix}Correct" value="${idx}" ${idx === 0 ? "checked" : ""} title="Đáp án đúng" />
+                <input class="input-control" id="${prefix}Opt${lbl}" type="text" placeholder="${lbl}. Nhập đáp án ${lbl}" style="height:36px;" />
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (qType === "tf") {
+        container.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="${prefix}Prompt" type="text" placeholder="Nhập nội dung câu hỏi Đúng/Sai..." />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${["a", "b", "c", "d"].map(lbl => `
+              <div style="display:flex;align-items:center;gap:8px;">
+                <strong style="width:22px;">${lbl})</strong>
+                <input class="input-control" id="${prefix}TfText_${lbl}" type="text" placeholder="Nội dung ý ${lbl})..." style="height:34px;flex:1;" />
+                <select class="select-control" id="${prefix}TfVal_${lbl}" style="width:74px;height:34px;padding:0 8px;">
+                  <option value="Đ">Đ</option>
+                  <option value="S">S</option>
+                </select>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (qType === "short") {
+        container.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="${prefix}Prompt" type="text" placeholder="Nhập nội dung câu hỏi trả lời ngắn..." />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <input class="input-control" id="${prefix}ShortAns" type="text" placeholder="Đáp án đúng (VD: 10)" />
+          </div>
+        `;
       } else {
-        vqAnsBox.innerHTML = `<div style="font-size:12px;color:var(--on-surface-muted);">Câu hỏi tự luận: học sinh nhập đoạn văn trả lời.</div>`;
+        container.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="${prefix}Prompt" type="text" placeholder="Nhập nội dung câu hỏi tự luận..." />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <input class="input-control" id="${prefix}EssayGuide" type="text" placeholder="Đáp án / Hướng dẫn chấm (Riêng tự luận GV chấm)" />
+          </div>
+        `;
       }
     };
+
+    const readVisualQuestion = (qType, prefix) => {
+      const prompt = (document.getElementById(`${prefix}Prompt`)?.value || "").trim();
+      if (!prompt) return null;
+      if (qType === "mcq") {
+        const opts = ["A", "B", "C", "D"].map(lbl => (document.getElementById(`${prefix}Opt${lbl}`)?.value || "").trim() || `Phương án ${lbl}`);
+        const cIdx = Number(document.querySelector(`input[name="${prefix}Correct"]:checked`)?.value || 0);
+        return { type: "mcq", prompt, options: opts, correctIndex: cIdx, correctAnswer: opts[cIdx] };
+      }
+      if (qType === "tf") {
+        const statements = ["a", "b", "c", "d"].map(lbl => ({
+          label: lbl,
+          text: (document.getElementById(`${prefix}TfText_${lbl}`)?.value || "").trim() || `Ý ${lbl})`,
+          answer: document.getElementById(`${prefix}TfVal_${lbl}`)?.value || "Đ"
+        }));
+        return { type: "tf", prompt, statements };
+      }
+      if (qType === "short") {
+        const ans = (document.getElementById(`${prefix}ShortAns`)?.value || "").trim();
+        return { type: "short", prompt, options: [], correctAnswer: ans };
+      }
+      const guide = (document.getElementById(`${prefix}EssayGuide`)?.value || "").trim();
+      return { type: "essay", prompt, options: [], correctAnswer: guide };
+    };
+
+    renderVisualFields(vqFieldsBox, vqTypeSel.value, "vq");
+    vqTypeSel.onchange = () => renderVisualFields(vqFieldsBox, vqTypeSel.value, "vq");
 
     const renderVqList = () => {
       document.getElementById("vqCountBadge").textContent = `${videoQuestions.length} câu`;
@@ -841,35 +903,16 @@
     };
 
     document.getElementById("btnAddVideoQuestion").onclick = () => {
-      const prompt = document.getElementById("vqPrompt").value.trim();
-      const timestampSec = parseMMSS(document.getElementById("vqTime").value);
-      const qType = vqTypeSel.value;
-      if (!prompt) {
+      const qObj = readVisualQuestion(vqTypeSel.value, "vq");
+      if (!qObj) {
         c.showToast("Vui lòng nhập nội dung câu hỏi.", "warning");
         return;
       }
-      const qObj = { id: c.uid("vq"), timestampSec, type: qType, prompt, options: [], correctAnswer: "" };
-      if (qType === "mcq") {
-        const raw = (document.getElementById("vqOptions")?.value || "").split("|").map(s => s.trim()).filter(Boolean);
-        let correctIdx = 0;
-        qObj.options = raw.map((opt, idx) => {
-          if (opt.startsWith("*")) {
-            correctIdx = idx;
-            return opt.slice(1).trim();
-          }
-          return opt;
-        });
-        qObj.correctIndex = correctIdx;
-        qObj.correctAnswer = qObj.options[correctIdx] || "";
-      } else if (qType === "tf") {
-        qObj.options = ["Đúng", "Sai"];
-        qObj.correctAnswer = document.getElementById("vqTfAns")?.value || "Đúng";
-      } else if (qType === "short") {
-        qObj.correctAnswer = (document.getElementById("vqShortAns")?.value || "").trim();
-      }
+      qObj.id = c.uid("vq");
+      qObj.timestampSec = parseMMSS(document.getElementById("vqTime").value);
       videoQuestions.push(qObj);
       videoQuestions.sort((a, b) => a.timestampSec - b.timestampSec);
-      document.getElementById("vqPrompt").value = "";
+      renderVisualFields(vqFieldsBox, vqTypeSel.value, "vq");
       renderVqList();
     };
 
@@ -899,6 +942,13 @@
         if (!c.state.db.lms.lectures) c.state.db.lms.lectures = {};
         c.state.db.lms.lectures[id] = payload;
         c.DB.writeCache(c.state.db);
+        if (c.pushAutoNotification) {
+          c.pushAutoNotification(
+            `Bài giảng mới: ${payload.title}`,
+            `Giáo viên vừa đăng bài giảng <strong>${esc(payload.title)}</strong> (${esc(classNameOf(payload.classId))}). Học sinh vào mục <strong>Bài giảng</strong> để học ngay.`,
+            payload.classId
+          );
+        }
         c.closeModal();
         c.showToast("Đã lưu bài giảng.", "success");
         c.render();
@@ -970,7 +1020,17 @@
       if (!box) return;
       box.style.display = "block";
       let inputHtml = "";
-      if (vq.type === "mcq" || vq.type === "tf") {
+      if (vq.type === "tf" && Array.isArray(vq.statements) && vq.statements.length) {
+        inputHtml = vq.statements.map((st, si) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--outline);border-radius:10px;background:var(--surface);margin-top:6px;">
+            <span><strong>${esc(st.label)})</strong> ${esc(st.text)}</span>
+            <div style="display:flex;gap:8px;">
+              <label><input type="radio" name="vq_tf_${si}" value="Đ" checked /> Đ</label>
+              <label><input type="radio" name="vq_tf_${si}" value="S" /> S</label>
+            </div>
+          </div>
+        `).join("");
+      } else if (vq.type === "mcq" || vq.type === "tf") {
         const opts = vq.options?.length ? vq.options : ["Đúng", "Sai"];
         inputHtml = opts.map((opt, i) => `
           <label class="quiz-option"><input type="radio" name="vq_ans" value="${esc(opt)}" ${i === 0 ? "checked" : ""} /> <span>${esc(opt)}</span></label>
@@ -989,7 +1049,14 @@
         </div>
       `;
       document.getElementById("btnSubmitVq").onclick = () => {
-        if (vq.type === "mcq" || vq.type === "tf") {
+        if (vq.type === "tf" && Array.isArray(vq.statements) && vq.statements.length) {
+          let okCount = 0;
+          vq.statements.forEach((st, si) => {
+            const picked = box.querySelector(`input[name="vq_tf_${si}"]:checked`)?.value || "";
+            if (picked === st.answer) okCount++;
+          });
+          c.showToast(`Bạn trả lời đúng ${okCount}/${vq.statements.length} ý!`, okCount === vq.statements.length ? "success" : "info");
+        } else if (vq.type === "mcq" || vq.type === "tf") {
           const picked = box.querySelector('input[name="vq_ans"]:checked')?.value || "";
           const ok = picked.trim().toLowerCase() === String(vq.correctAnswer || "").trim().toLowerCase();
           c.showToast(ok ? "Chính xác!" : `Chưa đúng. Đáp án: ${vq.correctAnswer}`, ok ? "success" : "warning");
@@ -1090,8 +1157,8 @@
               </div>
               ${item.description ? `<p style="margin:0;font-size:13px;color:var(--on-surface-muted);">${esc(item.description)}</p>` : ""}
               <div class="lms-card-actions">
-                <button class="btn btn-primary btn-xs btn-join-jitsi" data-id="${esc(item.id)}" type="button">Vào phòng Jitsi</button>
-                <a class="btn btn-outline btn-xs" href="https://meet.jit.si/${esc(item.roomName || item.id)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>
+                <button class="btn btn-primary btn-xs btn-join-jitsi" data-id="${esc(item.id)}" type="button">${canEdit ? "Mở phòng (Quản trị viên)" : "Vào lớp học ảo"}</button>
+                <a class="btn btn-outline btn-xs" href="https://meet.ffmuc.net/${esc(item.roomName || item.id)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>
                 ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-jitsi" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
               </div>
             </article>
@@ -1161,7 +1228,7 @@
           classId: document.getElementById("jitClassId").value,
           startTime: document.getElementById("jitTime").value.trim(),
           roomName,
-          url: `https://meet.jit.si/${roomName}`,
+          url: `https://meet.ffmuc.net/${roomName}`,
           description: document.getElementById("jitDesc").value.trim(),
           createdAt: Date.now(),
           createdBy: c.state.auth?.username || "admin"
@@ -1171,6 +1238,13 @@
           if (!c.state.db.lms.virtual_classes) c.state.db.lms.virtual_classes = {};
           c.state.db.lms.virtual_classes[id] = payload;
           c.DB.writeCache(c.state.db);
+          if (c.pushAutoNotification) {
+            c.pushAutoNotification(
+              `Lớp học ảo mới: ${payload.title}`,
+              `Giáo viên vừa tạo phòng học ảo <strong>${esc(payload.title)}</strong> (${esc(classNameOf(payload.classId))}). Học sinh vào mục <strong>Lớp học ảo</strong> để tham gia.`,
+              payload.classId
+            );
+          }
           c.closeModal();
           c.showToast("Đã tạo phòng học ảo Jitsi.", "success");
           c.render();
@@ -1188,21 +1262,74 @@
         const item = getLmsMap("virtual_classes")[btn.dataset.id];
         if (!item) return;
         const room = item.roomName || item.id;
-        const displayName = encodeURIComponent(c.state.auth?.fullName || c.state.auth?.username || "HocVien");
-        const jitsiUrl = `https://meet.jit.si/${room}#userInfo.displayName="${displayName}"`;
+        const isHost = c.isTeacherOrAdmin();
+        const displayName = c.state.auth?.fullName || c.state.auth?.username || "HocVien";
+        const domain = "meet.ffmuc.net";
+
         c.openModal(`
           <div class="modal-head">
-            <h3 class="modal-title">Phòng Jitsi: ${esc(item.title)}</h3>
+            <div>
+              <h3 class="modal-title">Phòng Jitsi: ${esc(item.title)}</h3>
+              <div style="font-size:12px;color:var(--on-surface-muted);">
+                ${isHost ? `<span class="pill pill-green">Bạn đang vào với quyền Quản trị viên phòng (Moderator)</span>` : `<span class="pill pill-muted">Thành viên lớp học</span>`}
+              </div>
+            </div>
             <div style="display:flex;gap:8px;">
-              <a class="btn btn-outline btn-xs" href="https://meet.jit.si/${esc(room)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>
-              <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Rời phòng</button>
+              <a class="btn btn-outline btn-xs" href="https://${domain}/${esc(room)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>
+              <button class="btn btn-outline btn-xs" id="btnCloseJitsiModal" type="button">Rời phòng</button>
             </div>
           </div>
-          <div style="height:72vh;min-height:420px;border-radius:14px;overflow:hidden;border:1px solid var(--outline);background:#000;">
-            <iframe src="${esc(jitsiUrl)}" allow="camera; microphone; fullscreen; display-capture; autoplay" style="width:100%;height:100%;border:0;"></iframe>
-          </div>
+          <div id="jitsiMountBox" style="height:70vh;min-height:420px;border-radius:14px;overflow:hidden;border:1px solid var(--outline);background:#111;"></div>
         `, true);
-        document.getElementById("btnCloseModal").onclick = c.closeModal;
+
+        const closeJitsi = () => {
+          if (jitsiApiInstance && jitsiApiInstance.dispose) {
+            try { jitsiApiInstance.dispose(); } catch {}
+          }
+          jitsiApiInstance = null;
+          c.closeModal();
+        };
+        document.getElementById("btnCloseJitsiModal").onclick = closeJitsi;
+
+        const mountJitsi = () => {
+          const parentNode = document.getElementById("jitsiMountBox");
+          if (!parentNode) return;
+          if (window.JitsiMeetExternalAPI) {
+            jitsiApiInstance = new window.JitsiMeetExternalAPI(domain, {
+              roomName: room,
+              parentNode,
+              width: "100%",
+              height: "100%",
+              userInfo: {
+                displayName: isHost ? `${displayName} (GV)` : displayName
+              },
+              configOverwrite: {
+                prejoinPageEnabled: false,
+                disableDeepLinking: true,
+                startWithAudioMuted: !isHost,
+                startWithVideoMuted: false
+              },
+              interfaceConfigOverwrite: {
+                SHOW_JITSI_WATERMARK: false,
+                TOOLBAR_BUTTONS: isHost
+                  ? ["microphone", "camera", "desktop", "chat", "raisehand", "participants-pane", "tileview", "mute-everyone", "security", "fullscreen", "hangup"]
+                  : ["microphone", "camera", "chat", "raisehand", "tileview", "fullscreen", "hangup"]
+              }
+            });
+          } else {
+            parentNode.innerHTML = `<iframe src="https://${domain}/${esc(room)}#config.prejoinPageEnabled=false&userInfo.displayName=%22${encodeURIComponent(displayName)}%22" allow="camera; microphone; fullscreen; display-capture; autoplay" style="width:100%;height:100%;border:0;"></iframe>`;
+          }
+        };
+
+        if (window.JitsiMeetExternalAPI) {
+          mountJitsi();
+        } else {
+          const sc = document.createElement("script");
+          sc.src = `https://${domain}/external_api.js`;
+          sc.onload = mountJitsi;
+          sc.onerror = mountJitsi;
+          document.head.appendChild(sc);
+        }
       };
     });
 
@@ -1302,10 +1429,73 @@
 
   function calcGradeRank(avg) {
     if (avg === null || isNaN(avg)) return { label: "—", cls: "pill-muted" };
-    if (avg >= 8.0) return { label: "Giỏi", cls: "pill-green" };
+    if (avg >= 8.0) return { label: "Tốt", cls: "pill-green" };
     if (avg >= 6.5) return { label: "Khá", cls: "pill-blue" };
-    if (avg >= 5.0) return { label: "Trung bình", cls: "pill-orange" };
-    return { label: "Yếu", cls: "pill-red" };
+    if (avg >= 5.0) return { label: "Đạt", cls: "pill-orange" };
+    return { label: "Chưa đạt", cls: "pill-red" };
+  }
+
+  function calcOverallRewardRank(classAvgs) {
+    if (!classAvgs.length) return { rank: "—", pillCls: "pill-muted", reward: "Không thưởng", overallAvg: null };
+    const overallAvg = Math.round((classAvgs.reduce((a, b) => a + b, 0) / classAvgs.length) * 10) / 10;
+    const minAvg = Math.min(...classAvgs);
+    const countGe9 = classAvgs.filter(v => v >= 9.0).length;
+
+    // Quy chế Thông tư 22/2021 THCS/THPT mới
+    if ((overallAvg >= 9.0 && minAvg >= 6.5) || (overallAvg >= 8.0 && minAvg >= 6.5 && countGe9 >= 6)) {
+      return { rank: "Học sinh Xuất sắc", pillCls: "pill-green", reward: "Quà 50.000đ (50k)", overallAvg };
+    }
+    if (overallAvg >= 8.0 && minAvg >= 6.5) {
+      return { rank: "Học sinh Giỏi", pillCls: "pill-blue", reward: "Quà 25.000đ (25k)", overallAvg };
+    }
+    if (overallAvg >= 6.5 && minAvg >= 5.0) {
+      return { rank: "Học sinh Khá", pillCls: "pill-orange", reward: "Quà 10.000đ (10k)", overallAvg };
+    }
+    if (overallAvg >= 5.0 && minAvg >= 3.5) {
+      return { rank: "Đạt", pillCls: "pill-muted", reward: "Không thưởng", overallAvg };
+    }
+    return { rank: "Chưa đạt", pillCls: "pill-red", reward: "Không thưởng", overallAvg };
+  }
+
+  function computeStudentClassTermAvg(stu, cls, termKey, allSubs) {
+    const classManualRoot = getLmsMap("gradebook_manual")[cls.id] || {};
+    const termMap = classManualRoot[termKey] || (termKey === "hk1" && !classManualRoot.hk1 && !classManualRoot.hk2 ? classManualRoot : {});
+    const key = stu.accountUsername || stu.studentCode || stu.id;
+    const man = termMap[key] || {};
+    const stuSubs = allSubs.filter(sub =>
+      (!cls || !sub.classId || sub.classId === cls.id) &&
+      ((stu.accountUsername && sub.studentUsername === stu.accountUsername) ||
+       String(sub.studentName || "").toLowerCase() === String(stu.fullName || "").toLowerCase())
+    );
+    const testSubs = stuSubs.filter(s => s.targetType === "test");
+    const examSubs = stuSubs.filter(s => s.targetType === "exam");
+    const autoTxStr = termKey === "hk1" ? testSubs.map(s => s.score).join(" ") : "";
+    const autoCkStr = termKey === "hk1" && examSubs.length ? String(examSubs[0].score) : "";
+
+    const txRaw = man.tx !== undefined && man.tx !== "" ? String(man.tx) : autoTxStr;
+    const gkRaw = man.gk !== undefined && man.gk !== "" ? String(man.gk) : "";
+    const ckRaw = man.ck !== undefined && man.ck !== "" ? String(man.ck) : autoCkStr;
+
+    const txAvg = avgOfNums(parseSpaceScores(txRaw));
+    const gkAvg = avgOfNums(parseSpaceScores(gkRaw));
+    const ckAvg = avgOfNums(parseSpaceScores(ckRaw));
+    let wSum = 0;
+    let wTot = 0;
+    if (txAvg !== null) { wSum += txAvg * 1; wTot += 1; }
+    if (gkAvg !== null) { wSum += gkAvg * 2; wTot += 2; }
+    if (ckAvg !== null) { wSum += ckAvg * 3; wTot += 3; }
+    const avg = wTot > 0 ? Math.round((wSum / wTot) * 10) / 10 : null;
+    return { key, txRaw, gkRaw, ckRaw, avg };
+  }
+
+  function computeStudentClassFinalAvg(stu, cls, allSubs) {
+    const sem = cls.semester || "Kỳ 1";
+    if (sem === "Kỳ 1") return computeStudentClassTermAvg(stu, cls, "hk1", allSubs).avg;
+    if (sem === "Kỳ 2") return computeStudentClassTermAvg(stu, cls, "hk2", allSubs).avg;
+    const a1 = computeStudentClassTermAvg(stu, cls, "hk1", allSubs).avg;
+    const a2 = computeStudentClassTermAvg(stu, cls, "hk2", allSubs).avg;
+    if (a1 !== null && a2 !== null) return Math.round(((a1 + a2 * 2) / 3) * 10) / 10;
+    return a2 !== null ? a2 : a1;
   }
 
   function renderGradebookView() {
@@ -1321,8 +1511,12 @@
       c.state.selectedClassId = activeCls.id;
     }
 
+    const clsSem = activeCls?.semester || "Kỳ 1";
+    if (clsSem === "Kỳ 1") activeGradebookSem = "hk1";
+    else if (clsSem === "Kỳ 2") activeGradebookSem = "hk2";
+    else if (!["hk1", "hk2", "year"].includes(activeGradebookSem)) activeGradebookSem = "hk1";
+
     const students = activeCls ? c.getStudentsForClass(activeCls.id) : [];
-    const manualMap = (activeCls && getLmsMap("gradebook_manual")[activeCls.id]) || {};
     const allSubs = Object.values(getLmsMap("submissions")).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
 
     let displayStudents = students;
@@ -1337,52 +1531,84 @@
       );
     }
 
+    const isYearTab = clsSem === "Cả 2 kỳ" && activeGradebookSem === "year";
     const rowsHtml = displayStudents.map((stu, idx) => {
-      const key = stu.accountUsername || stu.studentCode || stu.id;
-      const man = manualMap[key] || {};
-      const stuSubs = allSubs.filter(sub =>
-        (!activeCls || !sub.classId || sub.classId === activeCls.id) &&
-        ((stu.accountUsername && sub.studentUsername === stu.accountUsername) ||
-         String(sub.studentName || "").toLowerCase() === String(stu.fullName || "").toLowerCase())
-      );
-      const testSubs = stuSubs.filter(s => s.targetType === "test");
-      const examSubs = stuSubs.filter(s => s.targetType === "exam");
+      if (isYearTab) {
+        const a1 = computeStudentClassTermAvg(stu, activeCls, "hk1", allSubs).avg;
+        const a2 = computeStudentClassTermAvg(stu, activeCls, "hk2", allSubs).avg;
+        const cn = computeStudentClassFinalAvg(stu, activeCls, allSubs);
+        const rank = calcGradeRank(cn);
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td class="mono">${esc(stu.studentCode || "—")}</td>
+            <td><strong>${esc(stu.fullName)}</strong></td>
+            <td style="text-align:center;"><strong>${a1 !== null ? a1 : "—"}</strong></td>
+            <td style="text-align:center;"><strong>${a2 !== null ? a2 : "—"}</strong></td>
+            <td style="text-align:center;"><strong style="font-size:15px;color:var(--primary);">${cn !== null ? cn : "—"}</strong></td>
+            <td style="text-align:center;"><span class="pill ${rank.cls}">${rank.label}</span></td>
+          </tr>
+        `;
+      }
 
-      const autoTxStr = testSubs.map(s => s.score).join(" ");
-      const autoCkStr = examSubs.length ? String(examSubs[0].score) : "";
-
-      const txRaw = man.tx !== undefined && man.tx !== "" ? String(man.tx) : autoTxStr;
-      const gkRaw = man.gk !== undefined && man.gk !== "" ? String(man.gk) : "";
-      const ckRaw = man.ck !== undefined && man.ck !== "" ? String(man.ck) : autoCkStr;
-
-      const txAvg = avgOfNums(parseSpaceScores(txRaw));
-      const gkAvg = avgOfNums(parseSpaceScores(gkRaw));
-      const ckAvg = avgOfNums(parseSpaceScores(ckRaw));
-
-      let wSum = 0;
-      let wTot = 0;
-      if (txAvg !== null) { wSum += txAvg * 1; wTot += 1; }
-      if (gkAvg !== null) { wSum += gkAvg * 2; wTot += 2; }
-      if (ckAvg !== null) { wSum += ckAvg * 3; wTot += 3; }
-      const finalAvg = wTot > 0 ? Math.round((wSum / wTot) * 10) / 10 : null;
-      const rank = calcGradeRank(finalAvg);
-
+      const d = computeStudentClassTermAvg(stu, activeCls, activeGradebookSem, allSubs);
+      const rank = calcGradeRank(d.avg);
       return `
         <tr>
           <td>${idx + 1}</td>
           <td class="mono">${esc(stu.studentCode || "—")}</td>
           <td><strong>${esc(stu.fullName)}</strong></td>
           <td style="text-align:center;">
-            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(key)}" data-field="tx" type="text" placeholder="VD: 9 8.5 10" value="${esc(txRaw)}" style="min-width:120px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(txRaw || "—")}</strong>`}
+            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(d.key)}" data-field="tx" type="text" placeholder="VD: 9 8.5 10" value="${esc(d.txRaw)}" style="min-width:120px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(d.txRaw || "—")}</strong>`}
           </td>
           <td style="text-align:center;">
-            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(key)}" data-field="gk" type="text" placeholder="VD: 8.5" value="${esc(gkRaw)}" style="min-width:100px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(gkRaw || "—")}</strong>`}
+            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(d.key)}" data-field="gk" type="text" placeholder="VD: 8.5" value="${esc(d.gkRaw)}" style="min-width:100px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(d.gkRaw || "—")}</strong>`}
           </td>
           <td style="text-align:center;">
-            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(key)}" data-field="ck" type="text" placeholder="VD: 9" value="${esc(ckRaw)}" style="min-width:100px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(ckRaw || "—")}</strong>`}
+            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(d.key)}" data-field="ck" type="text" placeholder="VD: 9" value="${esc(d.ckRaw)}" style="min-width:100px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(d.ckRaw || "—")}</strong>`}
           </td>
-          <td style="text-align:center;"><strong style="font-size:15px;color:var(--primary);">${finalAvg !== null ? finalAvg : "—"}</strong></td>
+          <td style="text-align:center;"><strong style="font-size:15px;color:var(--primary);">${d.avg !== null ? d.avg : "—"}</strong></td>
           <td style="text-align:center;"><span class="pill ${rank.cls}">${rank.label}</span></td>
+        </tr>
+      `;
+    }).join("");
+
+    // Multi-class overall average + ranking + reward across all classes
+    const studentRosterMap = new Map();
+    const allClasses = c.getClassesList();
+    allClasses.forEach(cl => {
+      c.getStudentsForClass(cl.id).forEach(stu => {
+        if (c.isStudent()) {
+          const uname = String(c.state.auth?.username || "").toLowerCase();
+          const scode = String(c.state.auth?.studentCode || "").toLowerCase();
+          const sname = String(c.state.auth?.fullName || "").toLowerCase();
+          const match = (uname && String(stu.accountUsername || "").toLowerCase() === uname) ||
+            (scode && String(stu.studentCode || "").toLowerCase() === scode) ||
+            (sname && String(stu.fullName || "").toLowerCase() === sname);
+          if (!match) return;
+        }
+        const identity = stu.accountUsername || stu.studentCode || stu.fullName.toLowerCase();
+        if (!studentRosterMap.has(identity)) {
+          studentRosterMap.set(identity, { fullName: stu.fullName, studentCode: stu.studentCode, avgs: [] });
+        }
+        const clAvg = computeStudentClassFinalAvg(stu, cl, allSubs);
+        if (clAvg !== null) {
+          studentRosterMap.get(identity).avgs.push(clAvg);
+        }
+      });
+    });
+
+    const summaryRowsHtml = Array.from(studentRosterMap.values()).map((entry, idx) => {
+      const res = calcOverallRewardRank(entry.avgs);
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td class="mono">${esc(entry.studentCode || "—")}</td>
+          <td><strong>${esc(entry.fullName)}</strong></td>
+          <td style="text-align:center;">${entry.avgs.length}</td>
+          <td style="text-align:center;"><strong style="font-size:15px;color:var(--primary);">${res.overallAvg !== null ? res.overallAvg : "—"}</strong></td>
+          <td style="text-align:center;"><span class="pill ${res.pillCls}">${esc(res.rank)}</span></td>
+          <td style="text-align:center;"><strong>${esc(res.reward)}</strong></td>
         </tr>
       `;
     }).join("");
@@ -1395,21 +1621,30 @@
     return `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Bảng điểm</h1>
-          <p class="page-subtitle">Kết hợp điểm nhập tay và điểm từ bài kiểm tra / kỳ thi trực tuyến (ĐĐGtx hệ số 1, ĐĐGgk hệ số 2, ĐĐGck hệ số 3).</p>
+          <h1 class="page-title">Bảng điểm &amp; Xếp loại</h1>
+          <p class="page-subtitle">Điểm từng cột cách nhau bởi dấu cách (VD: 9 8.5 10). Tính theo quy chế THCS/THPT mới (Thông tư 22/2021).</p>
         </div>
         <div class="page-actions">
-          ${canEdit && activeCls ? `<button class="btn btn-primary" id="btnSaveGradebook" type="button">Lưu bảng điểm</button>` : ""}
+          ${canEdit && activeCls && !isYearTab ? `<button class="btn btn-primary" id="btnSaveGradebook" type="button">Lưu bảng điểm</button>` : ""}
         </div>
       </div>
 
       ${classes.length ? `
         <section class="card" style="margin-bottom:16px;">
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <label class="form-label" for="gbClassSelect" style="margin:0;">Chọn lớp:</label>
-            <select class="select-control" id="gbClassSelect" style="max-width:280px;">
-              ${classes.map(cl => `<option value="${esc(cl.id)}" ${cl.id === activeCls?.id ? "selected" : ""}>${esc(cl.name)}</option>`).join("")}
-            </select>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <label class="form-label" for="gbClassSelect" style="margin:0;">Chọn lớp:</label>
+              <select class="select-control" id="gbClassSelect" style="max-width:280px;">
+                ${classes.map(cl => `<option value="${esc(cl.id)}" ${cl.id === activeCls?.id ? "selected" : ""}>${esc(cl.name)} (${esc(cl.semester || "Kỳ 1")})</option>`).join("")}
+              </select>
+            </div>
+            ${clsSem === "Cả 2 kỳ" ? `
+              <div class="tab-bar" style="margin:0;">
+                <button class="tab-btn ${activeGradebookSem === "hk1" ? "active" : ""}" data-sem="hk1" type="button">Học kỳ 1</button>
+                <button class="tab-btn ${activeGradebookSem === "hk2" ? "active" : ""}" data-sem="hk2" type="button">Học kỳ 2</button>
+                <button class="tab-btn ${activeGradebookSem === "year" ? "active" : ""}" data-sem="year" type="button">Tổng kết cả năm</button>
+              </div>
+            ` : `<span class="pill pill-orange">Chế độ lớp: ${esc(clsSem)}</span>`}
           </div>
         </section>
       ` : ""}
@@ -1418,19 +1653,58 @@
         <div class="table-wrap">
           <table class="data-table">
             <thead>
+              ${isYearTab ? `
+                <tr>
+                  <th>STT</th>
+                  <th>MÃ HS</th>
+                  <th>HỌ VÀ TÊN</th>
+                  <th style="text-align:center;">ĐTB HK1</th>
+                  <th style="text-align:center;">ĐTB HK2 (HS 2)</th>
+                  <th style="text-align:center;">ĐTB Cả năm</th>
+                  <th style="text-align:center;">Xếp loại môn</th>
+                </tr>
+              ` : `
+                <tr>
+                  <th>STT</th>
+                  <th>MÃ HS</th>
+                  <th>HỌ VÀ TÊN</th>
+                  <th style="text-align:center;">ĐĐGtx<div style="font-size:11px;font-weight:500;">Hệ số 1 · Chuyên cần</div></th>
+                  <th style="text-align:center;">ĐĐGgk<div style="font-size:11px;font-weight:500;">Hệ số 2</div></th>
+                  <th style="text-align:center;">ĐĐGck<div style="font-size:11px;font-weight:500;">Hệ số 3</div></th>
+                  <th style="text-align:center;">Điểm tổng kết</th>
+                  <th style="text-align:center;">Xếp loại</th>
+                </tr>
+              `}
+            </thead>
+            <tbody>
+              ${rowsHtml || `<tr><td colspan="${isYearTab ? 7 : 8}" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có học sinh trong lớp này.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" style="margin-bottom:20px;">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">Tổng kết chung các lớp học, Xếp loại &amp; Phần thưởng</h2>
+            <p style="margin:2px 0 0;font-size:12.5px;color:var(--on-surface-muted);">Xuất sắc: 50k · Giỏi: 25k · Khá: 10k · Đạt / Chưa đạt: Không thưởng</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
               <tr>
                 <th>STT</th>
                 <th>MÃ HS</th>
                 <th>HỌ VÀ TÊN</th>
-                <th style="text-align:center;">ĐĐGtx<div style="font-size:11px;font-weight:500;">Hệ số 1 · Chuyên cần</div></th>
-                <th style="text-align:center;">ĐĐGgk<div style="font-size:11px;font-weight:500;">Hệ số 2</div></th>
-                <th style="text-align:center;">ĐĐGck<div style="font-size:11px;font-weight:500;">Hệ số 3</div></th>
-                <th style="text-align:center;">Điểm tổng kết</th>
-                <th style="text-align:center;">Xếp loại học sinh</th>
+                <th style="text-align:center;">SỐ LỚP CÓ ĐIỂM</th>
+                <th style="text-align:center;">ĐTB CÁC LỚP</th>
+                <th style="text-align:center;">XẾP LOẠI</th>
+                <th style="text-align:center;">PHẦN THƯỞNG</th>
               </tr>
             </thead>
             <tbody>
-              ${rowsHtml || `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có học sinh trong lớp này.</td></tr>`}
+              ${summaryRowsHtml || `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có dữ liệu tổng kết.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1451,6 +1725,7 @@
                 <th>ĐIỂM</th>
                 <th>CHỐNG GIAN LẬN</th>
                 <th>THỜI GIAN NỘP</th>
+                ${canEdit ? `<th>THAO TÁC</th>` : ""}
               </tr>
             </thead>
             <tbody>
@@ -1463,8 +1738,9 @@
                   <td><strong style="color:var(--emerald);">${s.score}/${s.maxScore}</strong></td>
                   <td>${s.tabSwitches ? `<span class="pill pill-red">Chuyển tab: ${s.tabSwitches} lần</span>` : `<span class="pill pill-green">Hợp lệ</span>`}</td>
                   <td style="font-size:12px;color:var(--on-surface-muted);">${new Date(s.submittedAt).toLocaleString("vi-VN")}</td>
+                  ${canEdit ? `<td><button class="btn btn-outline btn-xs btn-grade-essay" data-subid="${esc(s.id)}" type="button">Xem / Chấm tự luận</button></td>` : ""}
                 </tr>
-              `).join("") : `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có bài nộp trực tuyến.</td></tr>`}
+              `).join("") : `<tr><td colspan="${canEdit ? 8 : 7}" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có bài nộp trực tuyến.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1474,6 +1750,7 @@
 
   function bindGradebookView() {
     const c = ctx();
+    const esc = c.esc;
     const sel = document.getElementById("gbClassSelect");
     if (sel) {
       sel.onchange = () => {
@@ -1481,22 +1758,34 @@
         c.render();
       };
     }
+    document.querySelectorAll(".tab-btn[data-sem]").forEach(btn => {
+      btn.onclick = () => {
+        activeGradebookSem = btn.dataset.sem;
+        c.render();
+      };
+    });
     const btnSave = document.getElementById("btnSaveGradebook");
     if (btnSave) {
       btnSave.onclick = async () => {
         const classId = c.state.selectedClassId;
         if (!classId) return;
-        const map = {};
+        const existingRoot = getLmsMap("gradebook_manual")[classId] || {};
+        const nextRoot = {
+          hk1: existingRoot.hk1 || {},
+          hk2: existingRoot.hk2 || {}
+        };
+        const termMap = {};
         document.querySelectorAll(".gb-inp").forEach(inp => {
           const key = inp.dataset.key;
           const field = inp.dataset.field;
-          if (!map[key]) map[key] = {};
-          map[key][field] = inp.value.trim();
+          if (!termMap[key]) termMap[key] = {};
+          termMap[key][field] = inp.value.trim();
         });
+        nextRoot[activeGradebookSem === "hk2" ? "hk2" : "hk1"] = termMap;
         try {
-          await c.DB.saveLmsItem("gradebook_manual", classId, map);
+          await c.DB.saveLmsItem("gradebook_manual", classId, nextRoot);
           if (!c.state.db.lms.gradebook_manual) c.state.db.lms.gradebook_manual = {};
-          c.state.db.lms.gradebook_manual[classId] = map;
+          c.state.db.lms.gradebook_manual[classId] = nextRoot;
           c.DB.writeCache(c.state.db);
           c.showToast("Đã lưu bảng điểm lớp.", "success");
           c.render();
@@ -1505,6 +1794,55 @@
         }
       };
     }
+
+    document.querySelectorAll(".btn-grade-essay").forEach(btn => {
+      btn.onclick = () => {
+        const sub = getLmsMap("submissions")[btn.dataset.subid];
+        if (!sub) return;
+        const answers = sub.answers || [];
+        c.openModal(`
+          <div class="modal-head">
+            <h3 class="modal-title">Chi tiết &amp; Chấm điểm: ${esc(sub.studentName)}</h3>
+            <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+          </div>
+          <div style="max-height:48vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+            ${answers.length ? answers.map((a, i) => `
+              <div style="padding:10px;border:1px solid var(--outline);border-radius:10px;background:var(--surface-subtle);">
+                <div style="font-weight:700;font-size:13px;">Câu ${i + 1} [${esc(String(a.type || "").toUpperCase())}]: ${esc(a.prompt)}</div>
+                <div style="font-size:13px;margin-top:4px;">Trả lời: <strong>${esc(typeof a.answer === "object" ? JSON.stringify(a.answer) : (a.answer || "—"))}</strong></div>
+              </div>
+            `).join("") : `<p style="color:var(--on-surface-muted);">Không có chi tiết câu trả lời.</p>`}
+          </div>
+          <form id="gradeSubForm">
+            <div class="form-group">
+              <label class="form-label" for="subFinalScore">Cập nhật điểm tổng bài làm (thang 10, bao gồm phần tự luận GV chấm)</label>
+              <input class="input-control" id="subFinalScore" type="number" min="0" max="10" step="0.1" value="${sub.score}" required />
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
+              <button class="btn btn-primary" type="submit">Lưu điểm mới</button>
+            </div>
+          </form>
+        `, true);
+        document.getElementById("btnCloseModal").onclick = c.closeModal;
+        document.getElementById("btnCancelModal").onclick = c.closeModal;
+        document.getElementById("gradeSubForm").onsubmit = async (e) => {
+          e.preventDefault();
+          const newScore = Number(document.getElementById("subFinalScore").value);
+          const updated = { ...sub, score: newScore };
+          try {
+            await c.DB.saveLmsItem("submissions", sub.id, updated);
+            c.state.db.lms.submissions[sub.id] = updated;
+            c.DB.writeCache(c.state.db);
+            c.closeModal();
+            c.showToast("Đã cập nhật điểm bài làm.", "success");
+            c.render();
+          } catch (err) {
+            c.showToast("Lỗi lưu điểm: " + err.message, "error");
+          }
+        };
+      };
+    });
   }
 
   // =========================================================
@@ -1693,6 +2031,24 @@
           </div>
         </div>
 
+        <div style="border:1px solid var(--outline);border-radius:14px;padding:12px;background:var(--surface-subtle);margin-bottom:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:13.5px;">Nhập câu hỏi trực quan bằng tay</strong>
+            <span class="pill pill-orange" id="qzManualCountBadge">0 câu</span>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <select class="select-control" id="qzManualType">
+              <option value="mcq">Trắc nghiệm nhiều phương án lựa chọn (A, B, C, D)</option>
+              <option value="tf">Trắc nghiệm Đúng / Sai (a, b, c, d)</option>
+              <option value="short">Trắc nghiệm trả lời ngắn</option>
+              <option value="essay">Tự luận (Riêng phần tự luận GV chấm)</option>
+            </select>
+          </div>
+          <div id="qzVisualFields"></div>
+          <button class="btn btn-outline btn-xs" id="btnAddQzManual" type="button" style="margin-top:8px;">+ Thêm câu hỏi vào đề</button>
+          <div id="qzManualPreview" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
           <button class="btn btn-outline btn-xs" id="btnDownloadSampleTemplate" type="button">↓ Tải file mẫu câu hỏi (.txt)</button>
           <label class="btn btn-outline btn-xs" style="cursor:pointer;">
@@ -1703,10 +2059,8 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="qzRaw">
-            Câu hỏi (Trắc nghiệm, [TF] Đúng/Sai, [SHORT] Trả lời ngắn, [ESSAY] Tự luận — cách nhau 1 dòng trống):
-          </label>
-          <textarea class="input-control mono" id="qzRaw" rows="8" placeholder="2 + 2 bằng mấy?&#10;3&#10;*4&#10;5&#10;6&#10;&#10;[TF] Trái Đất quay quanh Mặt Trời?&#10;*Đúng&#10;&#10;[SHORT] Thủ đô của Việt Nam là?&#10;Hà Nội&#10;&#10;[ESSAY] Trình bày cảm nhận của em về bài học hôm nay."></textarea>
+          <label class="form-label" for="qzRaw">Hoặc nhập / dán nhanh từ file (.docx / .pdf / .txt):</label>
+          <textarea class="input-control mono" id="qzRaw" rows="4" placeholder="Nội dung từ file tải lên sẽ hiển thị ở đây..."></textarea>
         </div>
 
         <div class="modal-footer">
@@ -1718,6 +2072,105 @@
 
     let attachedPdfData = "";
     let attachedPdfName = "";
+    const manualQuestions = [];
+
+    const qzTypeSel = document.getElementById("qzManualType");
+    const qzFieldsBox = document.getElementById("qzVisualFields");
+    const renderQzFields = (qType) => {
+      if (qType === "mcq") {
+        qzFieldsBox.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="qzPrompt" type="text" placeholder="Câu hỏi..." />
+          </div>
+          <div class="form-grid-2" style="gap:8px;">
+            ${["A", "B", "C", "D"].map((lbl, idx) => `
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="radio" name="qzCorrect" value="${idx}" ${idx === 0 ? "checked" : ""} title="Đáp án đúng" />
+                <input class="input-control" id="qzOpt${lbl}" type="text" placeholder="${lbl}. Đáp án ${lbl}" style="height:36px;" />
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (qType === "tf") {
+        qzFieldsBox.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="qzPrompt" type="text" placeholder="Câu hỏi Đúng / Sai..." />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${["a", "b", "c", "d"].map(lbl => `
+              <div style="display:flex;align-items:center;gap:8px;">
+                <strong style="width:22px;">${lbl})</strong>
+                <input class="input-control" id="qzTfText_${lbl}" type="text" placeholder="Nội dung ý ${lbl})..." style="height:34px;flex:1;" />
+                <select class="select-control" id="qzTfVal_${lbl}" style="width:74px;height:34px;padding:0 8px;">
+                  <option value="Đ">Đ</option>
+                  <option value="S">S</option>
+                </select>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (qType === "short") {
+        qzFieldsBox.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="qzPrompt" type="text" placeholder="Câu hỏi trả lời ngắn..." />
+          </div>
+          <input class="input-control" id="qzShortAns" type="text" placeholder="Đáp án: (VD: 10)" />
+        `;
+      } else {
+        qzFieldsBox.innerHTML = `
+          <div class="form-group" style="margin-bottom:8px;">
+            <input class="input-control" id="qzPrompt" type="text" placeholder="Câu hỏi tự luận..." />
+          </div>
+          <input class="input-control" id="qzEssayGuide" type="text" placeholder="Đáp án / Hướng dẫn chấm (Riêng phần tự luận GV chấm)" />
+        `;
+      }
+    };
+    const renderQzPreview = () => {
+      document.getElementById("qzManualCountBadge").textContent = `${manualQuestions.length} câu`;
+      document.getElementById("qzManualPreview").innerHTML = manualQuestions.map((q, idx) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--surface);border:1px solid var(--outline);border-radius:8px;font-size:12.5px;">
+          <span><strong>Câu ${idx + 1}</strong> [${q.type.toUpperCase()}]: ${esc(q.prompt)}</span>
+          <button class="btn btn-danger-outline btn-xs btn-rm-qzm" data-idx="${idx}" type="button">Xóa</button>
+        </div>
+      `).join("");
+      document.querySelectorAll(".btn-rm-qzm").forEach(b => {
+        b.onclick = () => {
+          manualQuestions.splice(Number(b.dataset.idx), 1);
+          renderQzPreview();
+        };
+      });
+    };
+    renderQzFields(qzTypeSel.value);
+    qzTypeSel.onchange = () => renderQzFields(qzTypeSel.value);
+
+    document.getElementById("btnAddQzManual").onclick = () => {
+      const qType = qzTypeSel.value;
+      const prompt = (document.getElementById("qzPrompt")?.value || "").trim();
+      if (!prompt) {
+        c.showToast("Vui lòng nhập nội dung câu hỏi.", "warning");
+        return;
+      }
+      let qObj = null;
+      if (qType === "mcq") {
+        const opts = ["A", "B", "C", "D"].map(lbl => (document.getElementById(`qzOpt${lbl}`)?.value || "").trim() || `Phương án ${lbl}`);
+        const cIdx = Number(document.querySelector('input[name="qzCorrect"]:checked')?.value || 0);
+        qObj = { type: "mcq", prompt, options: opts, correctIndex: cIdx, correctAnswer: opts[cIdx] };
+      } else if (qType === "tf") {
+        const statements = ["a", "b", "c", "d"].map(lbl => ({
+          label: lbl,
+          text: (document.getElementById(`qzTfText_${lbl}`)?.value || "").trim() || `Ý ${lbl})`,
+          answer: document.getElementById(`qzTfVal_${lbl}`)?.value || "Đ"
+        }));
+        qObj = { type: "tf", prompt, statements };
+      } else if (qType === "short") {
+        qObj = { type: "short", prompt, options: [], correctAnswer: (document.getElementById("qzShortAns")?.value || "").trim() };
+      } else {
+        qObj = { type: "essay", prompt, options: [], correctAnswer: (document.getElementById("qzEssayGuide")?.value || "").trim() };
+      }
+      manualQuestions.push(qObj);
+      renderQzFields(qType);
+      renderQzPreview();
+    };
 
     document.getElementById("btnDownloadSampleTemplate").onclick = () => {
       const sample = [
@@ -1791,9 +2244,10 @@
     document.getElementById("btnCancelModal").onclick = c.closeModal;
     document.getElementById("quizBuilderForm").onsubmit = async (e) => {
       e.preventDefault();
-      const questions = parseQuestionsFromText(document.getElementById("qzRaw").value);
+      const parsedFromText = parseQuestionsFromText(document.getElementById("qzRaw").value);
+      const questions = [...manualQuestions, ...parsedFromText];
       if (!questions.length && !attachedPdfData) {
-        c.showToast("Vui lòng nhập ít nhất 1 câu hỏi hoặc tải lên file PDF.", "warning");
+        c.showToast("Vui lòng thêm ít nhất 1 câu hỏi hoặc tải lên file PDF.", "warning");
         return;
       }
       const id = c.uid(meta.col.slice(0, 3));
@@ -1820,6 +2274,13 @@
         if (!c.state.db.lms[meta.col]) c.state.db.lms[meta.col] = {};
         c.state.db.lms[meta.col][id] = payload;
         c.DB.writeCache(c.state.db);
+        if (c.pushAutoNotification) {
+          c.pushAutoNotification(
+            `${viewName === "exams" ? "Kỳ thi mới" : "Bài kiểm tra mới"}: ${payload.title}`,
+            `Giáo viên vừa giao <strong>${esc(payload.title)}</strong> (${esc(classNameOf(payload.classId))}, thời gian ${payload.durationMinutes} phút). Học sinh vào làm bài ngay.`,
+            payload.classId
+          );
+        }
         c.closeModal();
         c.showToast(`Đã tạo bài với ${questions.length} câu hỏi.`, "success");
         c.render();
@@ -1885,7 +2346,17 @@
         ${questions.map((q, qi) => {
           const qType = q.type || "mcq";
           let bodyHtml = "";
-          if (qType === "mcq" || qType === "tf") {
+          if (qType === "tf" && Array.isArray(q.statements) && q.statements.length) {
+            bodyHtml = q.statements.map((st, si) => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--outline);border-radius:10px;background:var(--surface);margin-top:6px;">
+                <span><strong>${esc(st.label)})</strong> ${esc(st.text)}</span>
+                <div style="display:flex;gap:10px;">
+                  <label><input type="radio" name="q_${qi}_tf_${si}" value="Đ" /> Đ</label>
+                  <label><input type="radio" name="q_${qi}_tf_${si}" value="S" /> S</label>
+                </div>
+              </div>
+            `).join("");
+          } else if (qType === "mcq" || qType === "tf") {
             const opts = q.options?.length ? q.options : ["Đúng", "Sai"];
             bodyHtml = opts.map((opt, oi) => `
               <label class="quiz-option">
@@ -1896,7 +2367,7 @@
           } else if (qType === "short") {
             bodyHtml = `<input class="input-control" name="q_${qi}" type="text" placeholder="Nhập câu trả lời ngắn..." style="margin-top:8px;" />`;
           } else {
-            bodyHtml = `<textarea class="input-control" name="q_${qi}" rows="3" placeholder="Nhập bài tự luận..." style="margin-top:8px;"></textarea>`;
+            bodyHtml = `<textarea class="input-control" name="q_${qi}" rows="3" placeholder="Nhập bài tự luận (giáo viên sẽ chấm)..." style="margin-top:8px;"></textarea>`;
           }
           return `
             <div class="quiz-question-box">
@@ -1919,7 +2390,16 @@
       questions.forEach((q, qi) => {
         const qType = q.type || "mcq";
         let val = "";
-        if (qType === "mcq" || qType === "tf") {
+        if (qType === "tf" && Array.isArray(q.statements) && q.statements.length) {
+          const subVals = [];
+          q.statements.forEach((st, si) => {
+            const picked = document.querySelector(`input[name="q_${qi}_tf_${si}"]:checked`)?.value || "";
+            autoGradableCount++;
+            if (picked === st.answer) autoCorrect++;
+            subVals.push(`${st.label}) ${picked || "—"}`);
+          });
+          val = subVals.join(" | ");
+        } else if (qType === "mcq" || qType === "tf") {
           val = document.querySelector(`input[name="q_${qi}"]:checked`)?.value || "";
           autoGradableCount++;
           if (val.trim().toLowerCase() === String(q.correctAnswer || "").trim().toLowerCase()) {

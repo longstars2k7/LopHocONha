@@ -795,8 +795,12 @@
             <input class="input-control" id="clsYear" type="text" value="${esc(existing?.year || "2026-2027")}" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="clsSemester">Học kỳ</label>
-            <input class="input-control" id="clsSemester" type="text" value="${esc(existing?.semester || "Kỳ 1")}" />
+            <label class="form-label" for="clsSemester">Học kỳ giảng dạy</label>
+            <select class="select-control" id="clsSemester">
+              <option value="Kỳ 1" ${(existing?.semester || "Kỳ 1") === "Kỳ 1" ? "selected" : ""}>Học kỳ 1 (Kỳ 1)</option>
+              <option value="Kỳ 2" ${existing?.semester === "Kỳ 2" ? "selected" : ""}>Học kỳ 2 (Kỳ 2)</option>
+              <option value="Cả 2 kỳ" ${existing?.semester === "Cả 2 kỳ" ? "selected" : ""}>Cả 2 học kỳ (HK1 &amp; HK2)</option>
+            </select>
           </div>
         </div>
         <div class="form-group">
@@ -1788,7 +1792,7 @@
           <p class="page-subtitle">Phụ trách / Admin quét mã QR học sinh hoặc chiếu mã QR phiên để học sinh tự quét điểm danh.</p>
         </div>
         <div class="page-actions">
-          ${cls && activeSession ? `<button class="btn btn-outline" id="btnShowSessionQr" type="button">Chiếu QR cho HS tự quét</button>` : ""}
+          ${cls && activeSession && activeSession.status === "open" ? `<button class="btn btn-outline" id="btnShowSessionQr" type="button">Chiếu QR cho HS tự quét</button>` : ""}
           ${cls ? `<button class="btn btn-primary" id="btnOpenNewSession" type="button">+ Mở phiên mới</button>` : ""}
         </div>
       </div>
@@ -1849,14 +1853,20 @@
               </div>
 
               ${state.sessionQrMode === "show_session_qr" ? `
-                <div style="text-align:center;padding:8px 0;">
-                  <div class="session-qr-box" id="inlineSessionQrBox"></div>
-                  <div style="margin-top:10px;font-size:13px;">
-                    Mã phiên (đổi sau <strong class="mono" id="inlineQrCountdown" style="color:var(--accent-orange);">10s</strong>):
-                    <div class="mono" id="inlineQrPin" style="font-size:20px;font-weight:800;color:var(--primary);letter-spacing:3px;margin-top:4px;">------</div>
+                ${activeSession.status === "open" ? `
+                  <div style="text-align:center;padding:8px 0;">
+                    <div class="session-qr-box" id="inlineSessionQrBox"></div>
+                    <div style="margin-top:10px;font-size:13px;">
+                      Mã phiên (đổi sau <strong class="mono" id="inlineQrCountdown" style="color:var(--primary);">10s</strong>):
+                      <div class="mono" id="inlineQrPin" style="font-size:20px;font-weight:800;color:var(--primary);letter-spacing:3px;margin-top:4px;">------</div>
+                    </div>
+                    <button class="btn btn-outline btn-sm" id="btnExpandSessionQr" type="button" style="margin-top:10px;">Phóng to mã QR</button>
                   </div>
-                  <button class="btn btn-outline btn-sm" id="btnExpandSessionQr" type="button" style="margin-top:10px;">Phóng to mã QR</button>
-                </div>
+                ` : `
+                  <div class="info-banner" style="margin:12px 0;text-align:center;">
+                    <strong>Phiên điểm danh đã chốt</strong> — mã QR 10 giây đã ngừng hiển thị.
+                  </div>
+                `}
               ` : `
                 <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;">
                   <span style="font-size:12px;color:var(--on-surface-muted);">Chế độ khi quét:</span>
@@ -2080,7 +2090,7 @@
       };
     }
 
-    if (state.sessionQrMode === "show_session_qr") {
+    if (state.sessionQrMode === "show_session_qr" && activeSession.status === "open") {
       startSessionQrTicker(cls, activeSession, "inlineSessionQrBox", "inlineQrPin", "inlineQrCountdown");
       const btnExpand = document.getElementById("btnExpandSessionQr");
       if (btnExpand) btnExpand.onclick = () => openSessionQrModal(cls, activeSession);
@@ -2470,6 +2480,14 @@
         state.db.sessions[classId][id] = payload;
         state.selectedSessionId = id;
         DB.writeCache(state.db);
+        if (!existing) {
+          const clsObj = state.db.classes?.[classId];
+          pushAutoNotification(
+            `Mở phiên điểm danh mới: ${payload.title}`,
+            `Lớp <strong>${esc(clsObj?.name || "")}</strong> đã mở phiên điểm danh <strong>${esc(payload.title)}</strong> (${formatDateVN(payload.date)} · ${esc(payload.shift)}). Học sinh hãy vào mục <strong>Điểm danh</strong> để quét mã QR.`,
+            classId
+          );
+        }
         closeModal();
         showToast(existing ? "Đã cập nhật phiên." : "Đã mở phiên điểm danh mới.", "success");
         render();
@@ -2519,8 +2537,14 @@
 
   function startSessionQrTicker(cls, ses, qrBoxId, pinId, countdownId) {
     stopSessionQrTicker();
+    if (!ses || ses.status !== "open") return;
     let lastSlot = -1;
     const update = () => {
+      const latestSes = state.db.sessions?.[cls.id]?.[ses.id] || ses;
+      if (latestSes.status !== "open") {
+        stopSessionQrTicker();
+        return;
+      }
       const box = document.getElementById(qrBoxId);
       const pinEl = document.getElementById(pinId);
       const cdEl = document.getElementById(countdownId);
@@ -2555,6 +2579,10 @@
   }
 
   function openSessionQrModal(cls, ses) {
+    if (!ses || ses.status !== "open") {
+      showToast("Phiên điểm danh đã chốt, không thể chiếu mã QR.", "warning");
+      return;
+    }
     openModal(`
       <div class="modal-head">
         <h3 class="modal-title">Mã QR Phiên điểm danh (Tự đổi sau 10 giây)</h3>
@@ -3471,6 +3499,32 @@
     }, 1000);
   }
 
+  async function pushAutoNotification(title, htmlContent, classId = "") {
+    if (!isTeacherOrAdmin()) return;
+    const id = uid("ntf");
+    const payload = {
+      id,
+      title,
+      classId: classId || "",
+      htmlContent,
+      textContent: title,
+      fileData: "",
+      fileName: "",
+      senderName: state.auth?.fullName || state.auth?.username || "Giáo viên",
+      createdAt: Date.now(),
+      createdBy: state.auth?.username || "admin"
+    };
+    try {
+      await DB.saveLmsItem("notifications", id, payload);
+      if (!state.db.lms.notifications) state.db.lms.notifications = {};
+      state.db.lms.notifications[id] = payload;
+      DB.writeCache(state.db);
+      updateNotificationBadge();
+    } catch {
+      // ignore silent notification error
+    }
+  }
+
   function openNotificationsModal() {
     const list = getNotificationsForUser();
     const canSend = isTeacherOrAdmin();
@@ -3682,7 +3736,8 @@
       ensureSelectedClass,
       getSessionPin,
       getRotatingSessionPin,
-      verifySessionQrPin
+      verifySessionQrPin,
+      pushAutoNotification
     };
 
     const btnBell = document.getElementById("btnNotifBell");
