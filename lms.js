@@ -274,7 +274,9 @@
     { id: 13, shift: "TỐI", label: "Tiết 13", time: "18:30 - 19:15" },
     { id: 14, shift: "TỐI", label: "Tiết 14", time: "19:20 - 20:05" },
     { id: 15, shift: "TỐI", label: "Tiết 15", time: "20:10 - 20:55" },
-    { id: 16, shift: "TỐI", label: "Tiết 16", time: "21:00 - 21:45" }
+    { id: 16, shift: "TỐI", label: "Tiết 16", time: "21:00 - 21:45" },
+    { id: 17, shift: "TỐI", label: "Tiết 17", time: "21:50 - 22:35" },
+    { id: 18, shift: "TỐI", label: "Tiết 18", time: "22:40 - 23:25" }
   ];
 
   function getWeekDates(offsetWeeks = 0) {
@@ -337,7 +339,7 @@
             </select>
             <select class="select-control" id="tkbFilterType" style="width:auto;min-width:170px;">
               <option value="">-- Tất cả học liệu --</option>
-              <option value="lectures" ${tkbTypeFilter === "lectures" ? "selected" : ""}>Tự học (Bài giảng)</option>
+              <option value="lectures" ${tkbTypeFilter === "lectures" ? "selected" : ""}>Tự học</option>
               <option value="tests" ${tkbTypeFilter === "tests" ? "selected" : ""}>Kiểm tra</option>
               <option value="virtual_class" ${tkbTypeFilter === "virtual_class" ? "selected" : ""}>Học trực tuyến</option>
             </select>
@@ -378,7 +380,7 @@
               <tbody>
                 ${PERIODS.map((p, pIdx) => {
                   const showShift = pIdx === 0 || PERIODS[pIdx - 1].shift !== p.shift;
-                  const shiftSpan = p.shift === "SÁNG" ? 6 : p.shift === "CHIỀU" ? 6 : 4;
+                  const shiftSpan = p.shift === "SÁNG" ? 6 : p.shift === "CHIỀU" ? 6 : 6;
                   return `
                     <tr>
                       ${showShift ? `<td class="tkb-shift-cell" rowspan="${shiftSpan}">${p.shift}</td>` : ""}
@@ -462,17 +464,17 @@
     });
   }
 
-  function openScheduleAssignModal(defaultDate = "", defaultPeriodId = 1) {
+  function openScheduleAssignModal(defaultDate = "", defaultPeriodId = 1, existing = null) {
     const c = ctx();
     const esc = c.esc;
     const classes = c.getClassesList();
-    const period = PERIODS.find(p => p.id === defaultPeriodId) || PERIODS[0];
+    const period = PERIODS.find(p => p.id === (existing ? Number(existing.periodId) : defaultPeriodId)) || PERIODS[0];
     const [defStart, defEnd] = period.time.split(" - ");
-    const todayIso = defaultDate || new Date().toISOString().slice(0, 10);
+    const todayIso = existing ? existing.date : (defaultDate || new Date().toISOString().slice(0, 10));
 
     c.openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Gán học liệu vào thời khóa biểu</h3>
+        <h3 class="modal-title">${existing ? "Chỉnh sửa lịch Thời khóa biểu" : "Gán học liệu vào thời khóa biểu"}</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <form id="tkbAssignForm">
@@ -491,33 +493,33 @@
         <div class="form-grid-2">
           <div class="form-group">
             <label class="form-label" for="tkbStart">Thời gian bắt đầu *</label>
-            <input class="input-control" id="tkbStart" type="time" value="${esc(defStart)}" required />
+            <input class="input-control" id="tkbStart" type="time" value="${esc(existing ? existing.startTime : defStart)}" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="tkbEnd">Thời gian kết thúc *</label>
-            <input class="input-control" id="tkbEnd" type="time" value="${esc(defEnd)}" required />
+            <input class="input-control" id="tkbEnd" type="time" value="${esc(existing ? existing.endTime : defEnd)}" required />
           </div>
         </div>
         <div class="form-grid-2">
           <div class="form-group">
             <label class="form-label" for="tkbClassId">Lớp *</label>
-            <select class="select-control" id="tkbClassId" required>
+            <select class="select-control" id="tkbClassId">
               <option value="">Tất cả lớp</option>
-              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+              ${classes.map(cl => `<option value="${esc(cl.id)}" ${existing?.classId === cl.id ? "selected" : ""}>${esc(cl.name)}</option>`).join("")}
             </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="tkbSubject">Môn học (mặc định theo Lớp)</label>
-            <input class="input-control" id="tkbSubject" type="text" placeholder="Để trống sẽ lấy tên Lớp..." />
+            <input class="input-control" id="tkbSubject" type="text" value="${esc(existing?.subject || "")}" placeholder="Để trống sẽ lấy tên Lớp..." />
           </div>
         </div>
         <div class="form-grid-2">
           <div class="form-group">
             <label class="form-label" for="tkbMatType">Loại học liệu *</label>
             <select class="select-control" id="tkbMatType">
-              <option value="lectures">Tự học (Bài giảng)</option>
-              <option value="virtual_class">Học trực tuyến</option>
-              <option value="tests">Kiểm tra</option>
+              <option value="lectures" ${existing?.materialType === "lectures" ? "selected" : ""}>Tự học</option>
+              <option value="virtual_class" ${existing?.materialType === "virtual_class" ? "selected" : ""}>Học trực tuyến</option>
+              <option value="tests" ${existing?.materialType === "tests" ? "selected" : ""}>Kiểm tra</option>
             </select>
           </div>
           <div class="form-group">
@@ -527,7 +529,7 @@
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy bỏ</button>
-          <button class="btn btn-primary" type="submit">Lưu</button>
+          <button class="btn btn-primary" type="submit">${existing ? "Lưu thay đổi" : "Lưu"}</button>
         </div>
       </form>
     `, true);
@@ -548,7 +550,7 @@
       const col = matTypeSel.value === "virtual_class" ? "virtual_classes" : matTypeSel.value;
       const list = getLmsList(col);
       matIdSel.innerHTML = `<option value="">-- Nhập theo môn học --</option>` +
-        list.map(m => `<option value="${esc(m.id)}">${esc(m.title)}</option>`).join("");
+        list.map(m => `<option value="${esc(m.id)}" ${existing?.materialId === m.id ? "selected" : ""}>${esc(m.title)}</option>`).join("");
     };
     refreshMaterials();
     matTypeSel.onchange = refreshMaterials;
@@ -557,7 +559,7 @@
     document.getElementById("btnCancelModal").onclick = c.closeModal;
     document.getElementById("tkbAssignForm").onsubmit = async (e) => {
       e.preventDefault();
-      const id = c.uid("tkb");
+      const id = existing ? existing.id : c.uid("tkb");
       const matType = matTypeSel.value;
       const matId = matIdSel.value;
       const col = matType === "virtual_class" ? "virtual_classes" : matType;
@@ -571,20 +573,20 @@
         periodId: Number(periodSel.value),
         startTime: document.getElementById("tkbStart").value,
         endTime: document.getElementById("tkbEnd").value,
-        classId: document.getElementById("tkbClassId").value,
+        classId: clsIdVal,
         subject,
         materialType: matType,
         materialId: matId,
         title: matObj ? matObj.title : subject,
-        createdAt: Date.now(),
-        createdBy: c.state.auth?.username || "admin"
+        createdAt: existing?.createdAt || Date.now(),
+        createdBy: existing?.createdBy || (c.state.auth?.username || "admin")
       };
       try {
         await c.DB.saveLmsItem("schedules", id, payload);
         if (!c.state.db.lms.schedules) c.state.db.lms.schedules = {};
         c.state.db.lms.schedules[id] = payload;
         c.DB.writeCache(c.state.db);
-        if (c.pushAutoNotification) {
+        if (!existing && c.pushAutoNotification) {
           c.pushAutoNotification(
             `Thời khóa biểu mới: ${payload.title}`,
             `Lớp <strong>${esc(classNameOf(payload.classId))}</strong> có lịch học <strong>${esc(payload.title)}</strong> ngày ${c.formatDateVN(payload.date)} (${payload.startTime} - ${payload.endTime}).`,
@@ -594,7 +596,7 @@
           );
         }
         c.closeModal();
-        c.showToast("Đã gán vào thời khóa biểu.", "success");
+        c.showToast(existing ? "Đã cập nhật thời khóa biểu." : "Đã gán vào thời khóa biểu.", "success");
         c.render();
       } catch (err) {
         c.showToast("Lỗi lưu TKB: " + err.message, "error");
@@ -619,6 +621,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" id="btnTkbEnterAction" type="button">${canEdit ? "Vào dạy" : "Vào học"}</button>
         <button class="btn btn-outline btn-sm" id="btnTkbAttendAction" type="button">Điểm danh</button>
+        ${canEdit ? `<button class="btn btn-outline btn-sm" id="btnTkbEditAction" type="button">Chỉnh sửa</button>` : ""}
         ${canEdit ? `<button class="btn btn-danger-outline btn-sm" id="btnTkbDeleteAction" type="button" style="margin-left:auto;">Xóa lịch</button>` : ""}
       </div>
     `);
@@ -633,6 +636,10 @@
       if (item.classId) c.state.selectedClassId = item.classId;
       c.setView(c.isStudent() ? "student_qr" : "sessions");
     };
+    const btnEdit = document.getElementById("btnTkbEditAction");
+    if (btnEdit) {
+      btnEdit.onclick = () => openScheduleAssignModal(item.date, item.periodId, item);
+    }
     const btnDel = document.getElementById("btnTkbDeleteAction");
     if (btnDel) {
       btnDel.onclick = async () => {
@@ -669,10 +676,11 @@
     return map[`${lectureId}_${uname}`] || { progressPct: 0, secondsSpent: 0, maxWatchedSec: 0 };
   }
 
-  async function saveStudyProgress(lectureId, progressPct, secondsSpent, maxWatchedSec = 0) {
+  async function saveStudyProgress(lectureId, progressPct, secondsSpent, maxWatchedSec = 0, qScore = null, qTotal = 0) {
     const c = ctx();
     const uname = c.state.auth?.username || "guest";
     const key = `${lectureId}_${uname}`;
+    const existing = getStudyProgress(lectureId);
     const payload = {
       id: key,
       lectureId,
@@ -681,6 +689,8 @@
       progressPct: Math.min(100, Math.round(progressPct)),
       secondsSpent: Math.round(secondsSpent),
       maxWatchedSec: Math.round(maxWatchedSec),
+      qScore: qScore !== null ? qScore : (existing.qScore ?? null),
+      qTotal: qTotal || existing.qTotal || 0,
       updatedAt: Date.now()
     };
     try {
@@ -736,6 +746,8 @@
                 ${item.description ? `<p style="margin:0;font-size:13px;color:var(--on-surface-muted);">${esc(item.description)}</p>` : ""}
                 <div class="lms-card-actions">
                   <button class="btn btn-primary btn-xs btn-open-lecture" data-id="${esc(item.id)}" type="button">Vào tự học</button>
+                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-progress-lecture" data-id="${esc(item.id)}" type="button">Tiến độ HS</button>` : ""}
+                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-edit-lecture" data-id="${esc(item.id)}" type="button">Chỉnh sửa</button>` : ""}
                   ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-lecture" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
                 </div>
               </article>
@@ -760,6 +772,20 @@
       btn.onclick = () => {
         const item = getLmsMap("lectures")[btn.dataset.id];
         if (item) openLecturePlayerModal(item);
+      };
+    });
+
+    document.querySelectorAll(".btn-progress-lecture").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("lectures")[btn.dataset.id];
+        if (item) openLectureProgressModal(item);
+      };
+    });
+
+    document.querySelectorAll(".btn-edit-lecture").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("lectures")[btn.dataset.id];
+        if (item) openLectureBuilderModal(item);
       };
     });
 
@@ -854,33 +880,73 @@
     return { type: "essay", prompt, options: [], correctAnswer: guide };
   }
 
-  function openLectureBuilderModal() {
+  function openLectureProgressModal(item) {
+    const c = ctx();
+    const esc = c.esc;
+    const allProg = Object.values(getLmsMap("study_progress")).filter(p => p.lectureId === item.id);
+    c.openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">Theo dõi tiến độ Tự học: ${esc(item.title)}</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>STT</th>
+              <th>HỌC SINH</th>
+              <th>TIẾN ĐỘ</th>
+              <th>THỜI GIAN HỌC</th>
+              <th>ĐIỂM CÂU HỎI</th>
+              <th>CẬP NHẬT</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${allProg.length ? allProg.map((p, idx) => `
+              <tr>
+                <td>${idx + 1}</td>
+                <td><strong>${esc(p.fullName || p.username)}</strong></td>
+                <td><span class="pill ${p.progressPct >= 100 ? "pill-green" : "pill-orange"}">${p.progressPct || 0}%</span></td>
+                <td class="mono">${formatSecToMMSS(p.secondsSpent || 0)}</td>
+                <td>${p.qTotal ? `<strong>${p.qScore ?? 0}/${p.qTotal}</strong>` : "—"}</td>
+                <td style="font-size:12px;color:var(--on-surface-muted);">${p.updatedAt ? new Date(p.updatedAt).toLocaleString("vi-VN") : "—"}</td>
+              </tr>
+            `).join("") : `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Chưa có học sinh nào học bài này.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `, true);
+    document.getElementById("btnCloseModal").onclick = c.closeModal;
+  }
+
+  function openLectureBuilderModal(existing = null) {
     const c = ctx();
     const esc = c.esc;
     const classes = c.getClassesList();
-    const videoQuestions = [];
+    const videoQuestions = existing ? [...(existing.videoQuestions || [])] : [];
+    const curType = existing?.lectureType || "video";
 
     c.openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Biên soạn bài Tự học</h3>
+        <h3 class="modal-title">${existing ? "Chỉnh sửa bài Tự học" : "Biên soạn bài Tự học"}</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <form id="lectureBuilderForm">
         <div class="form-group">
-          <label class="form-label" for="lecTitle">Tên bài giảng *</label>
-          <input class="input-control" id="lecTitle" type="text" required placeholder="VD: UNIT 12: HE SHOULD SEE A DOCTOR" />
+          <label class="form-label" for="lecTitle">Tên bài Tự học *</label>
+          <input class="input-control" id="lecTitle" type="text" value="${esc(existing?.title || "")}" required placeholder="VD: UNIT 12: HE SHOULD SEE A DOCTOR" />
         </div>
         <div class="form-grid-2">
           <div class="form-group">
             <label class="form-label" for="lecClassId">Lớp học (Môn học)</label>
             <select class="select-control" id="lecClassId">
               <option value="">Tất cả lớp</option>
-              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+              ${classes.map(cl => `<option value="${esc(cl.id)}" ${existing?.classId === cl.id ? "selected" : ""}>${esc(cl.name)}</option>`).join("")}
             </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="lecSubject">Môn học (tùy chọn)</label>
-            <input class="input-control" id="lecSubject" type="text" placeholder="Để trống sẽ lấy tên Lớp..." />
+            <input class="input-control" id="lecSubject" type="text" value="${esc(existing?.subject || "")}" placeholder="Để trống sẽ lấy tên Lớp..." />
           </div>
         </div>
 
@@ -888,34 +954,34 @@
           <div class="form-group">
             <label class="form-label" for="lecType">Nội dung chính (Chọn 1 trong 5 dạng) *</label>
             <select class="select-control" id="lecType" required>
-              <option value="video">1. Bài học dạng Video (YouTube / MP4)</option>
-              <option value="text">2. Bài học dạng Text (Văn bản)</option>
-              <option value="embed">3. Bài học dạng Nhúng (Không cho tua video)</option>
-              <option value="exercise">4. Bài tập</option>
-              <option value="document">5. Tài liệu</option>
+              <option value="video" ${curType === "video" ? "selected" : ""}>1. Bài học dạng Video (YouTube / MP4)</option>
+              <option value="text" ${curType === "text" ? "selected" : ""}>2. Bài học dạng Text (Văn bản)</option>
+              <option value="embed" ${curType === "embed" ? "selected" : ""}>3. Bài học dạng Nhúng (Không cho tua video)</option>
+              <option value="exercise" ${curType === "exercise" ? "selected" : ""}>4. Bài tập</option>
+              <option value="document" ${curType === "document" ? "selected" : ""}>5. Tài liệu</option>
             </select>
           </div>
-          <div class="form-group" id="lecUrlGroup">
+          <div class="form-group" id="lecUrlGroup" style="${curType === "text" ? "display:none;" : ""}">
             <label class="form-label" for="lecUrl">Link Video / Link Nhúng / Link Tài liệu</label>
-            <input class="input-control" id="lecUrl" type="url" placeholder="https://www.youtube.com/watch?v=... hoặc https://..." />
+            <input class="input-control" id="lecUrl" type="url" value="${esc(existing?.url || "")}" placeholder="https://www.youtube.com/watch?v=... hoặc https://..." />
           </div>
         </div>
 
         <div class="form-group" id="lecFileGroup">
           <label class="form-label" for="lecFileInput">Hoặc tải tệp đính kèm (Video MP4, PDF, DOCX, PPTX — tối đa 3MB)</label>
           <input class="input-control" id="lecFileInput" type="file" accept=".pdf,.mp4,.webm,.png,.jpg,.jpeg,.doc,.docx,.ppt,.pptx" />
-          <div id="lecFileStatus" style="font-size:11.5px;color:var(--on-surface-muted);margin-top:4px;"></div>
+          <div id="lecFileStatus" style="font-size:11.5px;color:var(--on-surface-muted);margin-top:4px;">${existing?.fileName ? `Đang giữ tệp: ${esc(existing.fileName)}` : ""}</div>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="lecContent">Nội dung văn bản / Yêu cầu bài tập</label>
-          <textarea class="input-control" id="lecContent" rows="4" placeholder="Nhập nội dung bài học dạng text, hướng dẫn bài tập..."></textarea>
+          <textarea class="input-control" id="lecContent" rows="4" placeholder="Nhập nội dung bài học dạng text, hướng dẫn bài tập...">${esc(existing?.content || "")}</textarea>
         </div>
 
         <div style="border:1px solid var(--outline);border-radius:12px;padding:10px;background:var(--surface-subtle);">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
             <strong style="font-size:13px;">Chèn câu hỏi tại phút:giây thứ n của video</strong>
-            <span class="pill pill-orange" id="vqCountBadge">0 câu</span>
+            <span class="pill pill-orange" id="vqCountBadge">${videoQuestions.length} câu</span>
           </div>
           <div class="form-grid-2">
             <div class="form-group" style="margin-bottom:6px;">
@@ -937,14 +1003,15 @@
 
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
-          <button class="btn btn-primary" type="submit">Lưu bài tự học</button>
+          <button class="btn btn-primary" type="submit">${existing ? "Lưu thay đổi" : "Lưu bài tự học"}</button>
         </div>
       </form>
     `, true);
 
-    let uploadedFileData = "";
-    let uploadedFileName = "";
-    let uploadedFileType = "";
+    let uploadedFileData = existing?.fileData || "";
+    let uploadedFileName = existing?.fileName || "";
+    let uploadedFileType = existing?.fileType || "";
+    let uploadedFileHtml = existing?.fileHtml || "";
 
     const typeSel = document.getElementById("lecType");
     const urlGrp = document.getElementById("lecUrlGroup");
@@ -952,12 +1019,21 @@
       urlGrp.style.display = typeSel.value === "text" ? "none" : "";
     };
 
-    document.getElementById("lecFileInput").onchange = (e) => {
+    document.getElementById("lecFileInput").onchange = async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       if (f.size > 3.2 * 1024 * 1024) {
         c.showToast("File vượt quá 3MB.", "warning");
         return;
+      }
+      if (f.name.toLowerCase().endsWith(".docx") && window.mammoth) {
+        try {
+          const buf = await f.arrayBuffer();
+          const htmlRes = await window.mammoth.convertToHtml({ arrayBuffer: buf });
+          uploadedFileHtml = htmlRes.value || "";
+        } catch {}
+      } else {
+        uploadedFileHtml = "";
       }
       const reader = new FileReader();
       reader.onload = () => {
@@ -989,6 +1065,7 @@
         };
       });
     };
+    renderVqList();
 
     document.getElementById("btnAddVideoQuestion").onclick = () => {
       const qObj = readVisualQuestion(vqTypeSel.value, "vq");
@@ -1008,7 +1085,7 @@
     document.getElementById("btnCancelModal").onclick = c.closeModal;
     document.getElementById("lectureBuilderForm").onsubmit = async (e) => {
       e.preventDefault();
-      const id = c.uid("lec");
+      const id = existing ? existing.id : c.uid("lec");
       const clsIdVal = document.getElementById("lecClassId").value;
       const subj = document.getElementById("lecSubject").value.trim() || classNameOf(clsIdVal);
       const payload = {
@@ -1021,18 +1098,19 @@
         fileData: uploadedFileData,
         fileName: uploadedFileName,
         fileType: uploadedFileType,
+        fileHtml: uploadedFileHtml,
         description: document.getElementById("lecContent").value.trim().slice(0, 120),
         content: document.getElementById("lecContent").value.trim(),
         videoQuestions,
-        createdAt: Date.now(),
-        createdBy: c.state.auth?.username || "admin"
+        createdAt: existing?.createdAt || Date.now(),
+        createdBy: existing?.createdBy || (c.state.auth?.username || "admin")
       };
       try {
         await c.DB.saveLmsItem("lectures", id, payload);
         if (!c.state.db.lms.lectures) c.state.db.lms.lectures = {};
         c.state.db.lms.lectures[id] = payload;
         c.DB.writeCache(c.state.db);
-        if (c.pushAutoNotification) {
+        if (!existing && c.pushAutoNotification) {
           c.pushAutoNotification(
             `Bài tự học mới: ${payload.title}`,
             `Giáo viên vừa đăng bài tự học <strong>${esc(payload.title)}</strong> (${esc(classNameOf(payload.classId))}).`,
@@ -1042,7 +1120,7 @@
           );
         }
         c.closeModal();
-        c.showToast("Đã lưu bài tự học.", "success");
+        c.showToast(existing ? "Đã cập nhật bài tự học." : "Đã lưu bài tự học.", "success");
         c.render();
       } catch (err) {
         c.showToast("Lỗi lưu bài: " + err.message, "error");
@@ -1057,27 +1135,55 @@
 
     const isNoSeekEmbed = item.lectureType === "embed";
     const ytId = (item.lectureType === "embed" || item.lectureType === "video") ? extractYoutubeId(item.url) : "";
-    const isVideoFile = item.fileData && item.fileType && item.fileType.startsWith("video/");
+    const isVideoFile = (item.fileData && item.fileType && item.fileType.startsWith("video/")) || /\.(mp4|webm|ogg)(\?|$)/i.test(item.url || "");
+    const videoSrc = (item.fileData && item.fileType && item.fileType.startsWith("video/")) ? item.fileData : (isVideoFile ? item.url : "");
+    const isPdfFile = item.fileData && (item.fileType === "application/pdf" || (item.fileName || "").toLowerCase().endsWith(".pdf"));
     const vqs = item.videoQuestions || [];
     const savedProg = getStudyProgress(item.id);
     let secondsSpent = savedProg.secondsSpent || 0;
     let maxWatchedSec = savedProg.maxWatchedSec || 0;
     let progressPct = savedProg.progressPct || 0;
+    let isVideoPlaying = false;
+    let hasCompletedVideo = progressPct >= 100;
     let studyTimer = null;
+    const answeredScores = {}; // q.id -> 0..1
 
     let mediaHtml = "";
     if (ytId) {
-      mediaHtml = `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000;margin-bottom:14px;">
-        <div id="ytPlayerMount" style="position:absolute;inset:0;width:100%;height:100%;"></div>
-      </div>`;
-    } else if (isVideoFile) {
-      mediaHtml = `<video id="html5LectureVideo" ${isNoSeekEmbed ? "controlsList=\"nodownload noplaybackrate\"" : ""} controls style="width:100%;max-height:420px;border-radius:14px;background:#000;margin-bottom:14px;" src="${item.fileData}"></video>`;
+      mediaHtml = `
+        <div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000;margin-bottom:8px;">
+          <div id="ytPlayerMount" style="position:absolute;inset:0;width:100%;height:100%;"></div>
+          ${isNoSeekEmbed ? `<div id="ytNoSeekShield" style="position:absolute;inset:0;z-index:2;cursor:pointer;" title="Bấm để Phát / Tạm dừng (Không cho tua)"></div>` : ""}
+        </div>
+        ${isNoSeekEmbed ? `
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
+            <button class="btn btn-primary btn-xs" id="btnCustomYtPlay" type="button">▶ Phát / Tạm dừng</button>
+            <span style="font-size:12px;color:var(--on-surface-muted);">Trình phát riêng (không cho tua video)</span>
+          </div>
+        ` : ""}
+      `;
+    } else if (videoSrc) {
+      mediaHtml = `
+        <video id="html5LectureVideo" ${isNoSeekEmbed ? `controlsList="nodownload noplaybackrate"` : "controls"} style="width:100%;max-height:420px;border-radius:14px;background:#000;margin-bottom:8px;" src="${esc(videoSrc)}"></video>
+        ${isNoSeekEmbed ? `
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;">
+            <button class="btn btn-primary btn-xs" id="btnCustomVidPlay" type="button">▶ Phát / Tạm dừng</button>
+            <button class="btn btn-outline btn-xs" id="btnCustomVidFs" type="button">⛶ Toàn màn hình</button>
+            <span style="font-size:12px;color:var(--on-surface-muted);">Trình phát riêng (không cho tua video)</span>
+          </div>
+        ` : ""}
+      `;
     } else if (item.url) {
       mediaHtml = `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;border:1px solid var(--outline);margin-bottom:14px;">
         <iframe src="${esc(item.url)}" style="position:absolute;inset:0;width:100%;height:100%;border:0;" allowfullscreen></iframe>
       </div>`;
     }
-    if (item.fileData && !isVideoFile) {
+
+    if (item.fileHtml) {
+      mediaHtml += `<div style="margin-bottom:14px;padding:16px;border:1px solid var(--outline);border-radius:14px;background:#fff;color:#111;max-height:420px;overflow-y:auto;line-height:1.6;">${item.fileHtml}</div>`;
+    } else if (isPdfFile) {
+      mediaHtml += `<iframe src="${item.fileData}" style="width:100%;height:440px;border:1px solid var(--outline);border-radius:14px;margin-bottom:14px;"></iframe>`;
+    } else if (item.fileData && !isVideoFile) {
       mediaHtml += `<div style="margin-bottom:14px;padding:12px;border:1px solid var(--outline);border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
         <span>Tệp đính kèm: <strong>${esc(item.fileName || "Tài liệu")}</strong></span>
         <a class="btn btn-primary btn-xs" href="${item.fileData}" download="${esc(item.fileName || "tailieu")}">Tải xuống / Xem</a>
@@ -1096,26 +1202,11 @@
         </div>
         <button class="btn btn-outline btn-xs" id="btnCloseLectureModal" type="button">Đóng</button>
       </div>
-      ${isNoSeekEmbed ? `<div class="info-banner" style="margin-bottom:12px;">Bài học dạng Nhúng: Chế độ <strong>không cho phép tua video</strong> đang bật.</div>` : ""}
+      ${isNoSeekEmbed ? `<div class="info-banner" style="margin-bottom:12px;">Chế độ Nhúng: Không cho phép tua video. Thời gian học tính khi video đang phát và hoàn thành 100% khi xem hết video.</div>` : ""}
       ${mediaHtml}
       <div id="videoQuestionPopup" style="display:none;padding:14px;border:2px solid var(--primary);border-radius:14px;background:var(--info-bg);margin-bottom:14px;"></div>
+      <div id="videoFinishScoreBanner" style="display:none;padding:14px;border:2px solid var(--emerald);border-radius:14px;background:var(--emerald-soft);margin-bottom:14px;"></div>
       ${item.content ? `<div style="white-space:pre-wrap;font-size:14px;line-height:1.6;padding:12px;background:var(--surface-subtle);border-radius:12px;border:1px solid var(--outline);margin-bottom:14px;">${esc(item.content)}</div>` : ""}
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-        <button class="btn btn-primary btn-xs" id="btnMarkStudyDone" type="button">Đánh dấu hoàn thành (100%)</button>
-      </div>
-      ${vqs.length ? `
-        <div>
-          <h4 style="margin:0 0 8px;font-size:14px;font-weight:800;">Câu hỏi tương tác trong video (${vqs.length})</h4>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            ${vqs.map((vq, idx) => `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border:1px solid var(--outline);border-radius:10px;">
-                <span><strong class="mono">${formatSecToMMSS(vq.timestampSec)}</strong> · ${esc(vq.prompt)}</span>
-                <button class="btn btn-outline btn-xs btn-trigger-vq" data-idx="${idx}" type="button">Trả lời</button>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-      ` : ""}
     `, true);
 
     const updateProgressUI = () => {
@@ -1125,34 +1216,67 @@
       if (pEl) pEl.textContent = `${progressPct}%`;
     };
 
-    studyTimer = setInterval(() => {
-      secondsSpent++;
-      if (!ytId && !isVideoFile && progressPct < 100) {
-        progressPct = Math.min(100, Math.max(progressPct, Math.round((secondsSpent / 60) * 100)));
-      }
+    const getVideoQuestionScoreSummary = () => {
+      const total = vqs.length;
+      const earned = Object.values(answeredScores).reduce((a, b) => a + b, 0);
+      const score10 = total ? Math.round((earned / total) * 100) / 10 : 10;
+      return { total, earned: Math.round(earned * 10) / 10, score10 };
+    };
+
+    const notifyVideoCompleted = async () => {
+      if (hasCompletedVideo) return;
+      hasCompletedVideo = true;
+      isVideoPlaying = false;
+      progressPct = 100;
       updateProgressUI();
+      const sum = getVideoQuestionScoreSummary();
+      await saveStudyProgress(item.id, 100, secondsSpent, maxWatchedSec, sum.score10, 10);
+      const banner = document.getElementById("videoFinishScoreBanner");
+      if (banner) {
+        banner.style.display = "block";
+        banner.innerHTML = vqs.length
+          ? `<strong>🎉 Hoàn thành 100% bài học!</strong> Tổng điểm các câu hỏi trong bài: <strong>${sum.score10}/10</strong> (${sum.earned}/${sum.total} câu đúng). Thời gian học: <strong>${formatSecToMMSS(secondsSpent)}</strong>.`
+          : `<strong>🎉 Hoàn thành 100% bài học!</strong> Thời gian học: <strong>${formatSecToMMSS(secondsSpent)}</strong>.`;
+      }
+      c.playBeep(true);
+      c.showToast(vqs.length ? `Hoàn thành bài học! Điểm câu hỏi: ${sum.score10}/10` : "Đã hoàn thành 100% bài học!", "success");
+    };
+
+    const hasVideoMedia = Boolean(ytId || videoSrc);
+    studyTimer = setInterval(() => {
+      if (hasVideoMedia) {
+        if (!isVideoPlaying || hasCompletedVideo) return;
+        secondsSpent++;
+        updateProgressUI();
+      } else {
+        if (hasCompletedVideo) return;
+        secondsSpent++;
+        progressPct = Math.min(100, Math.max(progressPct, Math.round((secondsSpent / 30) * 100)));
+        updateProgressUI();
+        if (progressPct >= 100) {
+          hasCompletedVideo = true;
+          saveStudyProgress(item.id, 100, secondsSpent, maxWatchedSec);
+        }
+      }
       if (secondsSpent % 10 === 0) {
-        saveStudyProgress(item.id, progressPct, secondsSpent, maxWatchedSec);
+        const sum = getVideoQuestionScoreSummary();
+        saveStudyProgress(item.id, progressPct, secondsSpent, maxWatchedSec, vqs.length ? sum.score10 : null, 10);
       }
     }, 1000);
 
     const closeAll = async () => {
       if (studyTimer) clearInterval(studyTimer);
       cleanupVideoPlayer();
-      await saveStudyProgress(item.id, progressPct, secondsSpent, maxWatchedSec);
+      const sum = getVideoQuestionScoreSummary();
+      await saveStudyProgress(item.id, progressPct, secondsSpent, maxWatchedSec, vqs.length ? sum.score10 : null, 10);
       c.closeModal();
       c.render();
     };
     document.getElementById("btnCloseLectureModal").onclick = closeAll;
-    document.getElementById("btnMarkStudyDone").onclick = async () => {
-      progressPct = 100;
-      updateProgressUI();
-      await saveStudyProgress(item.id, 100, secondsSpent, maxWatchedSec);
-      c.showToast("Đã ghi nhận hoàn thành 100% bài học!", "success");
-    };
 
     const triggeredIds = new Set();
     const showQuestionOverlay = (vq, resumeFn) => {
+      isVideoPlaying = false;
       const box = document.getElementById("videoQuestionPopup");
       if (!box) return;
       box.style.display = "block";
@@ -1192,16 +1316,20 @@
             const picked = box.querySelector(`input[name="vq_tf_${si}"]:checked`)?.value || "";
             if (picked === st.answer) okCount++;
           });
+          answeredScores[vq.id] = okCount / vq.statements.length;
           c.showToast(`Bạn trả lời đúng ${okCount}/${vq.statements.length} ý!`, okCount === vq.statements.length ? "success" : "info");
         } else if (vq.type === "mcq" || vq.type === "tf") {
           const picked = box.querySelector('input[name="vq_ans"]:checked')?.value || "";
           const ok = picked.trim().toLowerCase() === String(vq.correctAnswer || "").trim().toLowerCase();
+          answeredScores[vq.id] = ok ? 1 : 0;
           c.showToast(ok ? "Chính xác!" : `Chưa đúng. Đáp án: ${vq.correctAnswer}`, ok ? "success" : "warning");
         } else if (vq.type === "short") {
           const ans = (document.getElementById("vqShortInput")?.value || "").trim().toLowerCase();
           const ok = ans === String(vq.correctAnswer || "").trim().toLowerCase();
+          answeredScores[vq.id] = ok ? 1 : 0;
           c.showToast(ok ? "Chính xác!" : `Đáp án gợi ý: ${vq.correctAnswer}`, ok ? "success" : "info");
         } else {
+          answeredScores[vq.id] = 1;
           c.showToast("Đã ghi nhận câu trả lời tự luận.", "success");
         }
         box.style.display = "none";
@@ -1209,12 +1337,22 @@
       };
     };
 
-    document.querySelectorAll(".btn-trigger-vq").forEach(btn => {
-      btn.onclick = () => showQuestionOverlay(vqs[Number(btn.dataset.idx)], null);
-    });
-
     const html5Vid = document.getElementById("html5LectureVideo");
     if (html5Vid) {
+      html5Vid.onplay = () => { isVideoPlaying = true; };
+      html5Vid.onpause = () => { isVideoPlaying = false; };
+      html5Vid.onended = () => notifyVideoCompleted();
+      if (isNoSeekEmbed) {
+        html5Vid.onseeking = () => {
+          if (html5Vid.currentTime > maxWatchedSec + 1.5) {
+            html5Vid.currentTime = maxWatchedSec;
+          }
+        };
+        const btnPlay = document.getElementById("btnCustomVidPlay");
+        if (btnPlay) btnPlay.onclick = () => { if (html5Vid.paused) html5Vid.play(); else html5Vid.pause(); };
+        const btnFs = document.getElementById("btnCustomVidFs");
+        if (btnFs) btnFs.onclick = () => { if (html5Vid.requestFullscreen) html5Vid.requestFullscreen(); };
+      }
       html5Vid.ontimeupdate = () => {
         if (isNoSeekEmbed && html5Vid.currentTime > maxWatchedSec + 2) {
           html5Vid.currentTime = maxWatchedSec;
@@ -1222,7 +1360,7 @@
         }
         if (html5Vid.currentTime > maxWatchedSec) maxWatchedSec = html5Vid.currentTime;
         if (html5Vid.duration > 0) {
-          progressPct = Math.max(progressPct, Math.min(100, Math.round((maxWatchedSec / html5Vid.duration) * 100)));
+          progressPct = Math.max(progressPct, Math.min(99, Math.round((maxWatchedSec / html5Vid.duration) * 100)));
           updateProgressUI();
         }
         const cur = Math.floor(html5Vid.currentTime);
@@ -1240,9 +1378,24 @@
         if (!window.YT || !window.YT.Player) return;
         ytPlayerInstance = new window.YT.Player("ytPlayerMount", {
           videoId: ytId,
-          playerVars: isNoSeekEmbed ? { controls: 0, disablekb: 1, rel: 0 } : { rel: 0 },
+          playerVars: isNoSeekEmbed ? { controls: 0, disablekb: 1, rel: 0, modestbranding: 1 } : { rel: 0 },
           events: {
+            onStateChange: (ev) => {
+              if (ev.data === window.YT.PlayerState.PLAYING) isVideoPlaying = true;
+              else if (ev.data === window.YT.PlayerState.PAUSED) isVideoPlaying = false;
+              else if (ev.data === window.YT.PlayerState.ENDED) notifyVideoCompleted();
+            },
             onReady: () => {
+              const toggleYt = () => {
+                if (!ytPlayerInstance) return;
+                if (isVideoPlaying) ytPlayerInstance.pauseVideo();
+                else ytPlayerInstance.playVideo();
+              };
+              const shield = document.getElementById("ytNoSeekShield");
+              if (shield) shield.onclick = toggleYt;
+              const btnYtPlay = document.getElementById("btnCustomYtPlay");
+              if (btnYtPlay) btnYtPlay.onclick = toggleYt;
+
               ytPollTimer = setInterval(() => {
                 if (!ytPlayerInstance || !ytPlayerInstance.getCurrentTime) return;
                 const curExact = ytPlayerInstance.getCurrentTime();
@@ -1253,7 +1406,7 @@
                 if (curExact > maxWatchedSec) maxWatchedSec = curExact;
                 const dur = ytPlayerInstance.getDuration ? ytPlayerInstance.getDuration() : 0;
                 if (dur > 0) {
-                  progressPct = Math.max(progressPct, Math.min(100, Math.round((maxWatchedSec / dur) * 100)));
+                  progressPct = Math.max(progressPct, Math.min(99, Math.round((maxWatchedSec / dur) * 100)));
                   updateProgressUI();
                 }
                 const cur = Math.floor(curExact);
@@ -1322,6 +1475,7 @@
                     : `<button class="btn btn-primary btn-xs btn-join-jitsi" data-id="${esc(item.id)}" type="button">${canEdit ? "Mở phòng (Quản trị viên)" : "Vào học toàn màn hình"}</button>
                        <a class="btn btn-outline btn-xs" href="${esc(roomUrl)}" target="_blank" rel="noopener noreferrer">Mở tab mới</a>`
                   }
+                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-edit-jitsi" data-id="${esc(item.id)}" type="button">Chỉnh sửa</button>` : ""}
                   ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-jitsi" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
                 </div>
               </article>
@@ -1417,59 +1571,60 @@
   function bindVirtualClassView() {
     const c = ctx();
     const esc = c.esc;
-    const openCreate = () => {
+    const openCreate = (existing = null) => {
       const classes = c.getClassesList();
-      const defaultRoom = `LopHocONha-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const defaultRoom = existing?.roomName || `LopHocONha-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const isGmInit = existing?.platform === "google_meet";
       c.openModal(`
         <div class="modal-head">
-          <h3 class="modal-title">Tạo phòng học trực tuyến</h3>
+          <h3 class="modal-title">${existing ? "Chỉnh sửa phòng học trực tuyến" : "Tạo phòng học trực tuyến"}</h3>
           <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
         </div>
         <form id="jitsiForm">
           <div class="form-group">
             <label class="form-label" for="jitTitle">Tên buổi học *</label>
-            <input class="input-control" id="jitTitle" type="text" required placeholder="VD: Ôn tập Tin học buổi 1" />
+            <input class="input-control" id="jitTitle" type="text" value="${esc(existing?.title || "")}" required placeholder="VD: Ôn tập Tin học buổi 1" />
           </div>
           <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="jitPlatform">Nền tảng *</label>
               <select class="select-control" id="jitPlatform">
-                <option value="jitsi">Jitsi Meet</option>
-                <option value="google_meet">Google Meet</option>
+                <option value="jitsi" ${!isGmInit ? "selected" : ""}>Jitsi Meet</option>
+                <option value="google_meet" ${isGmInit ? "selected" : ""}>Google Meet</option>
               </select>
             </div>
             <div class="form-group">
               <label class="form-label" for="jitClassId">Lớp học</label>
               <select class="select-control" id="jitClassId">
                 <option value="">Tất cả lớp</option>
-                ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+                ${classes.map(cl => `<option value="${esc(cl.id)}" ${existing?.classId === cl.id ? "selected" : ""}>${esc(cl.name)}</option>`).join("")}
               </select>
             </div>
           </div>
-          <div class="form-group" id="jitRoomGroup">
+          <div class="form-group" id="jitRoomGroup" style="${isGmInit ? "display:none;" : ""}">
             <label class="form-label" for="jitRoom">Mã phòng Jitsi Meet *</label>
             <input class="input-control mono" id="jitRoom" type="text" value="${esc(defaultRoom)}" />
           </div>
-          <div class="form-group" id="jitGmeetGroup" style="display:none;">
+          <div class="form-group" id="jitGmeetGroup" style="${isGmInit ? "" : "display:none;"}">
             <label class="form-label" for="jitGmeetUrl">Link phòng Google Meet *</label>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <input class="input-control" id="jitGmeetUrl" type="url" placeholder="https://meet.google.com/xxx-xxxx-xxx" style="flex:1;" />
+              <input class="input-control" id="jitGmeetUrl" type="url" value="${esc(isGmInit ? (existing?.url || "") : "")}" placeholder="https://meet.google.com/xxx-xxxx-xxx" style="flex:1;" />
               <a class="btn btn-outline btn-sm" href="https://meet.google.com/new" target="_blank" rel="noopener noreferrer">+ Tạo link Meet mới</a>
             </div>
           </div>
           <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="jitTime">Thời gian</label>
-              <input class="input-control" id="jitTime" type="text" placeholder="VD: 19:30 hôm nay" />
+              <input class="input-control" id="jitTime" type="text" value="${esc(existing?.startTime || "")}" placeholder="VD: 19:30 hôm nay" />
             </div>
             <div class="form-group">
               <label class="form-label" for="jitDesc">Ghi chú</label>
-              <input class="input-control" id="jitDesc" type="text" placeholder="Nội dung buổi học..." />
+              <input class="input-control" id="jitDesc" type="text" value="${esc(existing?.description || "")}" placeholder="Nội dung buổi học..." />
             </div>
           </div>
           <div class="modal-footer">
             <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
-            <button class="btn btn-primary" type="submit">Tạo phòng</button>
+            <button class="btn btn-primary" type="submit">${existing ? "Lưu thay đổi" : "Tạo phòng"}</button>
           </div>
         </form>
       `);
@@ -1487,7 +1642,7 @@
       document.getElementById("btnCancelModal").onclick = c.closeModal;
       document.getElementById("jitsiForm").onsubmit = async (e) => {
         e.preventDefault();
-        const id = c.uid("vc");
+        const id = existing ? existing.id : c.uid("vc");
         const platform = platSel.value;
         const roomName = document.getElementById("jitRoom").value.trim().replace(/[^A-Za-z0-9_-]/g, "") || defaultRoom;
         const gmeetUrl = document.getElementById("jitGmeetUrl").value.trim();
@@ -1502,17 +1657,17 @@
           classId: document.getElementById("jitClassId").value,
           startTime: document.getElementById("jitTime").value.trim(),
           roomName: platform === "jitsi" ? roomName : "",
-          url: platform === "google_meet" ? gmeetUrl : `https://meet.jit.si/${roomName}`,
+          url: platform === "google_meet" ? gmeetUrl : `https://jitsi.riot.im/${roomName}`,
           description: document.getElementById("jitDesc").value.trim(),
-          createdAt: Date.now(),
-          createdBy: c.state.auth?.username || "admin"
+          createdAt: existing?.createdAt || Date.now(),
+          createdBy: existing?.createdBy || (c.state.auth?.username || "admin")
         };
         try {
           await c.DB.saveLmsItem("virtual_classes", id, payload);
           if (!c.state.db.lms.virtual_classes) c.state.db.lms.virtual_classes = {};
           c.state.db.lms.virtual_classes[id] = payload;
           c.DB.writeCache(c.state.db);
-          if (c.pushAutoNotification) {
+          if (!existing && c.pushAutoNotification) {
             c.pushAutoNotification(
               `Lớp học trực tuyến mới: ${payload.title}`,
               `Giáo viên vừa mở phòng học trực tuyến <strong>${esc(payload.title)}</strong> (${esc(classNameOf(payload.classId))}).`,
@@ -1522,7 +1677,7 @@
             );
           }
           c.closeModal();
-          c.showToast("Đã tạo phòng học trực tuyến.", "success");
+          c.showToast(existing ? "Đã cập nhật phòng học." : "Đã tạo phòng học trực tuyến.", "success");
           c.render();
         } catch (err) {
           c.showToast("Lỗi lưu: " + err.message, "error");
@@ -1531,7 +1686,14 @@
     };
 
     const btnAdd = document.getElementById("btnAddJitsi") || document.getElementById("btnAddJitsiEmpty");
-    if (btnAdd) btnAdd.onclick = openCreate;
+    if (btnAdd) btnAdd.onclick = () => openCreate(null);
+
+    document.querySelectorAll(".btn-edit-jitsi").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("virtual_classes")[btn.dataset.id];
+        if (item) openCreate(item);
+      };
+    });
 
     document.querySelectorAll(".btn-join-jitsi").forEach(btn => {
       btn.onclick = () => {
@@ -1608,7 +1770,8 @@
                   <button class="btn btn-primary btn-xs btn-take-quiz" data-id="${esc(item.id)}" type="button">
                     ${c.isStudent() ? (mySub ? "Làm lại" : "Vào làm bài") : "Xem / Làm thử"}
                   </button>
-                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-manage-quiz" data-id="${esc(item.id)}" type="button">Danh sách đã thi</button>` : ""}
+                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-manage-quiz" data-id="${esc(item.id)}" type="button">Tiến độ HS</button>` : ""}
+                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-edit-quiz" data-id="${esc(item.id)}" type="button">Chỉnh sửa</button>` : ""}
                   ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-quiz" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
                 </div>
               </article>
@@ -1640,6 +1803,13 @@
       btn.onclick = () => {
         const item = getLmsMap("tests")[btn.dataset.id];
         if (item) openTeacherQuizResultsModal(item);
+      };
+    });
+
+    document.querySelectorAll(".btn-edit-quiz").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("tests")[btn.dataset.id];
+        if (item) openQuizBuilderModal(item);
       };
     });
 
@@ -1704,31 +1874,34 @@
     return questions;
   }
 
-  function openQuizBuilderModal() {
+  function openQuizBuilderModal(existing = null) {
     const c = ctx();
     const esc = c.esc;
     const classes = c.getClassesList();
-    const manualQuestions = [];
+    const manualQuestions = existing ? [...(existing.questions || [])] : [];
     let currentQType = "mcq";
+    const curKind = existing?.evalKind || "tx";
+    const curTf = existing?.tfScale || { 1: 10, 2: 25, 3: 50, 4: 100 };
+    const curAc = existing?.antiCheat || {};
 
     c.openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Thông tin bài kiểm tra</h3>
+        <h3 class="modal-title">${existing ? "Chỉnh sửa bài kiểm tra" : "Thông tin bài kiểm tra"}</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <form id="quizBuilderForm">
         <div class="form-group">
           <label class="form-label" for="qzTitle">Tên bài kiểm tra *</label>
-          <input class="input-control" id="qzTitle" type="text" required placeholder="Nhập tên bài kiểm tra..." />
+          <input class="input-control" id="qzTitle" type="text" value="${esc(existing?.title || "")}" required placeholder="Nhập tên bài kiểm tra..." />
         </div>
 
         <div class="form-grid-2" style="margin-bottom:8px;">
           <div class="form-group">
             <label class="form-label">Loại bài kiểm tra *</label>
             <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;">
-              <label><input type="radio" name="qzEvalKind" value="tx" checked /> Đánh giá thường xuyên</label>
-              <label><input type="radio" name="qzEvalKind" value="gk" /> Đánh giá giữa kì</label>
-              <label><input type="radio" name="qzEvalKind" value="ck" /> Đánh giá cuối kì</label>
+              <label><input type="radio" name="qzEvalKind" value="tx" ${curKind === "tx" ? "checked" : ""} /> Đánh giá thường xuyên</label>
+              <label><input type="radio" name="qzEvalKind" value="gk" ${curKind === "gk" ? "checked" : ""} /> Đánh giá giữa kì</label>
+              <label><input type="radio" name="qzEvalKind" value="ck" ${curKind === "ck" ? "checked" : ""} /> Đánh giá cuối kì</label>
             </div>
           </div>
           <div class="form-group">
@@ -1745,23 +1918,23 @@
             <label class="form-label" for="qzClassId">Lớp học (Môn học)</label>
             <select class="select-control" id="qzClassId">
               <option value="">Tất cả lớp</option>
-              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+              ${classes.map(cl => `<option value="${esc(cl.id)}" ${existing?.classId === cl.id ? "selected" : ""}>${esc(cl.name)}</option>`).join("")}
             </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="qzSubject">Môn học (tùy chọn)</label>
-            <input class="input-control" id="qzSubject" type="text" placeholder="Để trống sẽ lấy tên Lớp..." />
+            <input class="input-control" id="qzSubject" type="text" value="${esc(existing?.subject || "")}" placeholder="Để trống sẽ lấy tên Lớp..." />
           </div>
         </div>
 
         <div class="form-grid-2">
           <div class="form-group">
             <label class="form-label" for="qzDuration">Thời gian làm bài (phút) *</label>
-            <input class="input-control" id="qzDuration" type="number" min="1" value="15" required />
+            <input class="input-control" id="qzDuration" type="number" min="1" value="${existing?.durationMinutes || 15}" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="qzMinSubmit">Thời gian tối thiểu nộp bài (phút)</label>
-            <input class="input-control" id="qzMinSubmit" type="number" min="0" value="0" />
+            <input class="input-control" id="qzMinSubmit" type="number" min="0" value="${existing?.minSubmitMinutes || 0}" />
           </div>
         </div>
 
@@ -1770,36 +1943,36 @@
           <div class="form-grid-2" style="margin-bottom:8px;">
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" for="qzMaxAttempts">Số lượt làm (0 = không giới hạn)</label>
-              <input class="input-control" id="qzMaxAttempts" type="number" min="0" value="0" style="height:36px;" />
+              <input class="input-control" id="qzMaxAttempts" type="number" min="0" value="${existing?.maxAttempts || 0}" style="height:36px;" />
             </div>
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" for="qzPassword">Mật khẩu đề thi (nếu có)</label>
-              <input class="input-control" id="qzPassword" type="text" placeholder="Bỏ trống nếu không đặt..." style="height:36px;" />
+              <input class="input-control" id="qzPassword" type="text" value="${esc(existing?.examPassword || "")}" placeholder="Bỏ trống nếu không đặt..." style="height:36px;" />
             </div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;margin-bottom:8px;">
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acScreen" /> <span>Chia sẻ màn hình</span></label>
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acCam" /> <span>Bật Camera</span></label>
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acMic" /> <span>Bật Micro</span></label>
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acTab" checked /> <span>Cảnh báo chuyển tab</span></label>
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShuffle" /> <span>Đảo câu hỏi &amp; đáp án</span></label>
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShowScore" checked /> <span>Cho xem điểm ngay</span></label>
-            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShowAns" checked /> <span>Cho xem đáp án ngay</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acScreen" ${curAc.requireScreenShare ? "checked" : ""} /> <span>Chia sẻ màn hình</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acCam" ${curAc.requireCamera ? "checked" : ""} /> <span>Bật Camera</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acMic" ${curAc.requireMic ? "checked" : ""} /> <span>Bật Micro</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acTab" ${curAc.detectTabSwitch !== false ? "checked" : ""} /> <span>Cảnh báo chuyển tab</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShuffle" ${existing?.shuffleQuestions ? "checked" : ""} /> <span>Đảo câu hỏi &amp; đáp án</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShowScore" ${existing?.showScore !== false ? "checked" : ""} /> <span>Cho xem điểm ngay</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShowAns" ${existing?.showAnswers !== false ? "checked" : ""} /> <span>Cho xem đáp án ngay</span></label>
           </div>
           <div style="border-top:1px dashed var(--outline);padding-top:8px;">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Cấu hình thang điểm câu Đúng / Sai (% điểm câu):</div>
             <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;">
-              <label style="font-size:11.5px;">1 ý (%)<input class="input-control" id="tfPct1" type="number" value="10" min="0" max="100" style="height:32px;" /></label>
-              <label style="font-size:11.5px;">2 ý (%)<input class="input-control" id="tfPct2" type="number" value="25" min="0" max="100" style="height:32px;" /></label>
-              <label style="font-size:11.5px;">3 ý (%)<input class="input-control" id="tfPct3" type="number" value="50" min="0" max="100" style="height:32px;" /></label>
-              <label style="font-size:11.5px;">4 ý (%)<input class="input-control" id="tfPct4" type="number" value="100" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">1 ý (%)<input class="input-control" id="tfPct1" type="number" value="${curTf[1] ?? 10}" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">2 ý (%)<input class="input-control" id="tfPct2" type="number" value="${curTf[2] ?? 25}" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">3 ý (%)<input class="input-control" id="tfPct3" type="number" value="${curTf[3] ?? 50}" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">4 ý (%)<input class="input-control" id="tfPct4" type="number" value="${curTf[4] ?? 100}" min="0" max="100" style="height:32px;" /></label>
             </div>
           </div>
         </div>
 
         <div style="border:1px solid var(--outline);border-radius:14px;padding:12px;background:var(--surface-subtle);margin-bottom:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-            <strong style="font-size:13.5px;">Danh sách câu hỏi (<span id="qzManualCountBadge">0</span> câu)</strong>
+            <strong style="font-size:13.5px;">Danh sách câu hỏi (<span id="qzManualCountBadge">${manualQuestions.length}</span> câu)</strong>
             <span class="pill pill-orange" id="qzActiveTypeLabel">Lựa chọn 1 đáp án</span>
           </div>
           <div id="qzVisualFields"></div>
@@ -1820,7 +1993,7 @@
             </label>
             <button class="btn btn-outline btn-xs" id="btnDownloadSampleTemplate" type="button">Tải file mẫu</button>
           </div>
-          <div id="qzUploadStatus" style="font-size:12px;color:var(--on-surface-muted);margin-top:4px;"></div>
+          <div id="qzUploadStatus" style="font-size:12px;color:var(--on-surface-muted);margin-top:4px;">${existing?.attachedDocxName ? `Đang đính kèm: ${esc(existing.attachedDocxName)}` : existing?.attachedPdfName ? `Đang đính kèm: ${esc(existing.attachedPdfName)}` : ""}</div>
           <div id="qzManualPreview" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
         </div>
 
@@ -1830,13 +2003,15 @@
 
         <div class="modal-footer">
           <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
-          <button class="btn btn-primary" type="submit">Lưu bài kiểm tra</button>
+          <button class="btn btn-primary" type="submit">${existing ? "Lưu thay đổi" : "Lưu bài kiểm tra"}</button>
         </div>
       </form>
     `, true);
 
-    let attachedPdfData = "";
-    let attachedPdfName = "";
+    let attachedPdfData = existing?.attachedPdfData || "";
+    let attachedPdfName = existing?.attachedPdfName || "";
+    let attachedDocxHtml = existing?.attachedDocxHtml || "";
+    let attachedDocxName = existing?.attachedDocxName || "";
 
     const qzFieldsBox = document.getElementById("qzVisualFields");
     const typeLabels = {
@@ -1861,6 +2036,7 @@
       });
     };
 
+    renderQzPreview();
     renderVisualFields(qzFieldsBox, currentQType, "qz");
 
     const dropdown = document.getElementById("qtypeDropdown");
@@ -1872,7 +2048,8 @@
       itemBtn.onclick = () => {
         currentQType = itemBtn.dataset.qtype;
         document.getElementById("qzActiveTypeLabel").textContent = typeLabels[currentQType] || "";
-        renderVisualFields(qzFieldsBox, currentQType, "qz");
+        renderQzPreview();
+    renderVisualFields(qzFieldsBox, currentQType, "qz");
         dropdown.style.display = "none";
       };
     });
@@ -1884,7 +2061,8 @@
         return;
       }
       manualQuestions.push(qObj);
-      renderVisualFields(qzFieldsBox, currentQType, "qz");
+      renderQzPreview();
+    renderVisualFields(qzFieldsBox, currentQType, "qz");
       renderQzPreview();
     };
 
@@ -1924,8 +2102,11 @@
         } else if (lower.endsWith(".docx") && window.mammoth) {
           const buf = await file.arrayBuffer();
           const res = await window.mammoth.extractRawText({ arrayBuffer: buf });
+          const htmlRes = await window.mammoth.convertToHtml({ arrayBuffer: buf });
+          attachedDocxHtml = htmlRes.value || "";
+          attachedDocxName = file.name;
           document.getElementById("qzRaw").value = res.value || "";
-          statusEl.textContent = `Đã trích xuất từ ${file.name}`;
+          statusEl.textContent = `Đã nạp & tạo trình đọc Word: ${file.name}`;
         } else if (lower.endsWith(".pdf")) {
           if (file.size <= 3 * 1024 * 1024) {
             const reader = new FileReader();
@@ -1962,11 +2143,11 @@
       e.preventDefault();
       const parsedFromText = parseQuestionsFromText(document.getElementById("qzRaw").value);
       const questions = [...manualQuestions, ...parsedFromText];
-      if (!questions.length && !attachedPdfData) {
-        c.showToast("Vui lòng thêm ít nhất 1 câu hỏi hoặc tải lên file PDF.", "warning");
+      if (!questions.length && !attachedPdfData && !attachedDocxHtml) {
+        c.showToast("Vui lòng thêm ít nhất 1 câu hỏi hoặc tải lên file Word / PDF.", "warning");
         return;
       }
-      const id = c.uid("tst");
+      const id = existing ? existing.id : c.uid("tst");
       const evalKind = document.querySelector('input[name="qzEvalKind"]:checked')?.value || "tx";
       const clsIdVal = document.getElementById("qzClassId").value;
       const subjectVal = document.getElementById("qzSubject").value.trim() || classNameOf(clsIdVal);
@@ -1997,16 +2178,18 @@
         },
         attachedPdfData,
         attachedPdfName,
+        attachedDocxHtml,
+        attachedDocxName,
         questions,
-        createdAt: Date.now(),
-        createdBy: c.state.auth?.username || "admin"
+        createdAt: existing?.createdAt || Date.now(),
+        createdBy: existing?.createdBy || (c.state.auth?.username || "admin")
       };
       try {
         await c.DB.saveLmsItem("tests", id, payload);
         if (!c.state.db.lms.tests) c.state.db.lms.tests = {};
         c.state.db.lms.tests[id] = payload;
         c.DB.writeCache(c.state.db);
-        if (c.pushAutoNotification) {
+        if (!existing && c.pushAutoNotification) {
           c.pushAutoNotification(
             `Bài kiểm tra mới: ${payload.title}`,
             `Giáo viên vừa giao bài kiểm tra <strong>${esc(payload.title)}</strong> (${esc(classNameOf(payload.classId))}, ${payload.durationMinutes} phút).`,
@@ -2016,7 +2199,7 @@
           );
         }
         c.closeModal();
-        c.showToast(`Đã tạo bài kiểm tra với ${questions.length} câu hỏi.`, "success");
+        c.showToast(existing ? "Đã cập nhật bài kiểm tra." : `Đã tạo bài kiểm tra với ${questions.length} câu hỏi.`, "success");
         c.render();
       } catch (err) {
         c.showToast("Lỗi lưu bài: " + err.message, "error");
@@ -2092,10 +2275,23 @@
         </div>
         <button class="btn btn-outline btn-xs" id="btnCloseQuizRunner" type="button">Đóng</button>
       </div>
+      ${item.attachedDocxHtml ? `
+        <div style="margin-bottom:14px;border:1px solid var(--outline);border-radius:14px;overflow:hidden;">
+          <div style="padding:8px 12px;background:var(--surface-subtle);border-bottom:1px solid var(--outline);font-size:12.5px;font-weight:700;">
+            📄 Trình đọc đề Word: ${esc(item.attachedDocxName || "DeKiemTra.docx")}
+          </div>
+          <div style="padding:14px;background:#fff;color:#111;max-height:360px;overflow-y:auto;line-height:1.6;">
+            ${item.attachedDocxHtml}
+          </div>
+        </div>
+      ` : ""}
       ${item.attachedPdfData ? `
-        <div style="margin-bottom:12px;padding:10px;border:1px solid var(--outline);border-radius:12px;display:flex;justify-content:space-between;align-items:center;">
-          <span>Đề PDF: <strong>${esc(item.attachedPdfName || "DeKiemTra.pdf")}</strong></span>
-          <a class="btn btn-outline btn-xs" href="${item.attachedPdfData}" download="${esc(item.attachedPdfName || "dekiemtra.pdf")}">Tải đề PDF</a>
+        <div style="margin-bottom:14px;border:1px solid var(--outline);border-radius:14px;overflow:hidden;">
+          <div style="padding:8px 12px;background:var(--surface-subtle);border-bottom:1px solid var(--outline);display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12.5px;font-weight:700;">📄 Trình đọc đề PDF: ${esc(item.attachedPdfName || "DeKiemTra.pdf")}</span>
+            <a class="btn btn-outline btn-xs" href="${item.attachedPdfData}" download="${esc(item.attachedPdfName || "dekiemtra.pdf")}">Tải đề PDF</a>
+          </div>
+          <iframe src="${item.attachedPdfData}" style="width:100%;height:380px;border:0;display:block;"></iframe>
         </div>
       ` : ""}
       <form id="quizRunnerForm">
@@ -2335,19 +2531,62 @@
       .filter(s => s.targetId === item.id)
       .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
 
+    let targetStudents = [];
+    if (item.classId) {
+      targetStudents = c.getStudentsForClass(item.classId) || [];
+    } else {
+      const seen = new Set();
+      (c.getClassesList() || []).forEach(cl => {
+        (c.getStudentsForClass(cl.id) || []).forEach(st => {
+          const key = st.username || st.id || st.fullName;
+          if (!seen.has(key)) {
+            seen.add(key);
+            targetStudents.push(st);
+          }
+        });
+      });
+    }
+
+    const subMapByUsername = new Map();
+    subs.forEach(s => {
+      if (s.studentUsername && !subMapByUsername.has(s.studentUsername)) {
+        subMapByUsername.set(s.studentUsername, s);
+      }
+    });
+    const unsubmitted = targetStudents.filter(st => !subMapByUsername.has(st.username));
+    const totalCount = Math.max(targetStudents.length, subs.length);
+    const doneCount = subs.length;
+    const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+
     c.openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Danh sách đã thi: ${esc(item.title)} (${subs.length})</h3>
+        <h3 class="modal-title">Tiến độ & Kết quả HS: ${esc(item.title)}</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
-      <div style="display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow-y:auto;">
+      <div style="margin-bottom:14px;padding:12px 14px;border-radius:12px;background:var(--surface-subtle);border:1px solid var(--outline);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <strong>Đã nộp bài:</strong> <span class="pill pill-green">${doneCount}/${totalCount} HS (${pct}%)</span>
+            <span style="margin-left:8px;"><strong>Chưa làm:</strong> <span class="pill pill-orange">${unsubmitted.length} HS</span></span>
+          </div>
+          <span style="font-size:12px;color:var(--on-surface-muted);">Lớp: ${esc(item.className || "Tất cả lớp")}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;max-height:55vh;overflow-y:auto;">
+        ${subs.length ? `<div style="font-size:12.5px;font-weight:700;color:var(--on-surface-muted);text-transform:uppercase;">Đã nộp bài (${subs.length})</div>` : ""}
         ${subs.length ? subs.map(s => `
           <div style="padding:12px;border:1px solid var(--outline);border-radius:12px;background:var(--surface-subtle);">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong>${esc(s.studentName)}</strong>
-              <div style="display:flex;gap:8px;align-items:center;">
+              <div>
+                <strong>${esc(s.studentName)}</strong>
+                ${s.studentUsername ? `<span style="font-size:12px;color:var(--on-surface-muted);"> (@${esc(s.studentUsername)})</span>` : ""}
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <span class="pill pill-green">${s.score}/${s.maxScore} điểm</span>
-                <span style="font-size:12px;color:var(--on-surface-muted);">${s.durationSpentSec || 0}s</span>
+                <span style="font-size:12px;color:var(--on-surface-muted);">⏱ ${s.durationSpentSec || 0}s</span>
+                ${s.tabSwitches ? `<span class="pill pill-red">Chuyển tab: ${s.tabSwitches}</span>` : ""}
               </div>
             </div>
             ${(s.answers || []).filter(a => a.type === "essay").map(a => `
@@ -2361,7 +2600,22 @@
               <button class="btn btn-primary btn-xs btn-tqr-save" data-subid="${esc(s.id)}" type="button">Lưu điểm</button>
             </div>
           </div>
-        `).join("") : `<p style="text-align:center;color:var(--on-surface-muted);padding:20px;">Chưa có học sinh nào nộp bài này.</p>`}
+        `).join("") : `<p style="text-align:center;color:var(--on-surface-muted);padding:12px;">Chưa có học sinh nào nộp bài này.</p>`}
+
+        ${unsubmitted.length ? `
+          <div style="font-size:12.5px;font-weight:700;color:var(--on-surface-muted);text-transform:uppercase;margin-top:8px;">Chưa nộp bài (${unsubmitted.length})</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
+            ${unsubmitted.map(st => `
+              <div style="padding:10px 12px;border:1px dashed var(--outline);border-radius:10px;background:var(--surface);display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div>
+                  <div style="font-weight:600;font-size:13.5px;">${esc(st.fullName || st.username)}</div>
+                  <div style="font-size:12px;color:var(--on-surface-muted);">@${esc(st.username || st.code || "")}</div>
+                </div>
+                <span class="pill pill-muted">Chưa làm</span>
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
       </div>
     `, true);
     document.getElementById("btnCloseModal").onclick = c.closeModal;
