@@ -166,7 +166,7 @@
   }
 
   function getUnreadNotificationCount() {
-    if (!isLoggedIn()) return 0;
+    if (!isLoggedIn() || !isStudent()) return 0;
     const seen = new Set(getSeenNotifIds());
     return getNotificationsForUser().filter(n => !seen.has(n.id)).length;
   }
@@ -2484,8 +2484,10 @@
           const clsObj = state.db.classes?.[classId];
           pushAutoNotification(
             `Mở phiên điểm danh mới: ${payload.title}`,
-            `Lớp <strong>${esc(clsObj?.name || "")}</strong> đã mở phiên điểm danh <strong>${esc(payload.title)}</strong> (${formatDateVN(payload.date)} · ${esc(payload.shift)}). Học sinh hãy vào mục <strong>Điểm danh</strong> để quét mã QR.`,
-            classId
+            `Lớp <strong>${esc(clsObj?.name || "")}</strong> đã mở phiên điểm danh <strong>${esc(payload.title)}</strong> (${formatDateVN(payload.date)} · ${esc(payload.shift)}).`,
+            classId,
+            "student_qr",
+            "Điểm danh ngay"
           );
         }
         closeModal();
@@ -3499,7 +3501,7 @@
     }, 1000);
   }
 
-  async function pushAutoNotification(title, htmlContent, classId = "") {
+  async function pushAutoNotification(title, htmlContent, classId = "", actionView = "", actionLabel = "") {
     if (!isTeacherOrAdmin()) return;
     const id = uid("ntf");
     const payload = {
@@ -3508,6 +3510,8 @@
       classId: classId || "",
       htmlContent,
       textContent: title,
+      actionView: actionView || "",
+      actionLabel: actionLabel || "",
       fileData: "",
       fileName: "",
       senderName: state.auth?.fullName || state.auth?.username || "Giáo viên",
@@ -3529,17 +3533,19 @@
     const list = getNotificationsForUser();
     const canSend = isTeacherOrAdmin();
     const classes = getClassesList();
-    markAllNotifsSeen(list.map(n => n.id));
-    updateNotificationBadge();
+    if (isStudent()) {
+      markAllNotifsSeen(list.map(n => n.id));
+      updateNotificationBadge();
+    }
 
     openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">${canSend ? "Gửi &amp; Quản lý thông báo" : "Thông báo từ giáo viên"}</h3>
+        <h3 class="modal-title">${canSend ? "Gửi &amp; Quản lý thông báo cho học sinh" : "Thông báo từ giáo viên"}</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
 
       ${canSend ? `
-        <form id="notifSendForm" style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--outline);">
+        <form id="notifSendForm" style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--outline);">
           <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="notifTitle">Tiêu đề thông báo *</label>
@@ -3581,35 +3587,53 @@
             <button class="btn btn-primary btn-sm" type="submit">🔔 Gửi thông báo</button>
           </div>
         </form>
+
+        ${list.length ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <label class="checkbox-row" style="margin:0;font-size:13px;">
+              <input type="checkbox" id="chkAllNotifs" />
+              <span>Chọn tất cả (${list.length})</span>
+            </label>
+            <button class="btn btn-danger-outline btn-xs" id="btnDeleteSelectedNotifs" type="button">Xóa thông báo đã chọn</button>
+          </div>
+        ` : ""}
       ` : ""}
 
-      <div style="display:flex;flex-direction:column;gap:10px;max-height:50vh;overflow-y:auto;">
+      <div style="display:flex;flex-direction:column;gap:10px;max-height:48vh;overflow-y:auto;">
         ${list.length ? list.map(n => `
           <div style="padding:12px 14px;border:1px solid var(--outline);border-radius:14px;background:var(--surface-subtle);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
-              <strong style="font-size:14.5px;">${esc(n.title)}</strong>
+              <div style="display:flex;align-items:center;gap:8px;">
+                ${canSend ? `<input type="checkbox" class="chk-notif-item" value="${esc(n.id)}" />` : ""}
+                <strong style="font-size:14.5px;">${esc(n.title)}</strong>
+              </div>
               <span class="pill pill-muted" style="font-size:11px;">${n.classId && state.db.classes?.[n.classId] ? esc(state.db.classes[n.classId].name) : "Tất cả"}</span>
             </div>
             <div style="font-size:11.5px;color:var(--on-surface-muted);margin-bottom:8px;">
               Từ: <strong>${esc(n.senderName || n.createdBy)}</strong> · ${new Date(n.createdAt).toLocaleString("vi-VN")}
             </div>
             <div style="font-size:13.5px;line-height:1.55;">${n.htmlContent || esc(n.textContent || "")}</div>
-            ${n.fileData ? `
-              <div style="margin-top:8px;">
-                <a class="btn btn-outline btn-xs" href="${n.fileData}" download="${esc(n.fileName || "tep-dinh-kem")}">↓ Tải file: ${esc(n.fileName || "Tệp đính kèm")}</a>
-              </div>
-            ` : ""}
-            ${canSend ? `
-              <div style="margin-top:8px;text-align:right;">
-                <button class="btn btn-danger-outline btn-xs btn-del-notif" data-id="${esc(n.id)}" type="button">Xóa</button>
-              </div>
-            ` : ""}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              ${n.actionView ? `<button class="btn btn-primary btn-xs btn-notif-goto" data-view="${esc(n.actionView)}" data-cid="${esc(n.classId || "")}" type="button">${esc(n.actionLabel || "Đi tới mục này →")}</button>` : ""}
+              ${n.fileData ? `<a class="btn btn-outline btn-xs" href="${n.fileData}" download="${esc(n.fileName || "tep-dinh-kem")}">↓ Tải file: ${esc(n.fileName || "Tệp đính kèm")}</a>` : ""}
+              ${canSend ? `<button class="btn btn-danger-outline btn-xs btn-del-notif" data-id="${esc(n.id)}" type="button" style="margin-left:auto;">Xóa</button>` : ""}
+            </div>
           </div>
         `).join("") : `<p style="text-align:center;color:var(--on-surface-muted);margin:18px 0;">Chưa có thông báo nào.</p>`}
       </div>
     `, true);
 
     document.getElementById("btnCloseModal").onclick = closeModal;
+
+    document.querySelectorAll(".btn-notif-goto").forEach(btn => {
+      btn.onclick = () => {
+        const targetView = btn.dataset.view;
+        const cid = btn.dataset.cid;
+        if (cid) state.selectedClassId = cid;
+        closeModal();
+        setView(targetView);
+      };
+    });
 
     if (canSend) {
       let fileData = "";
@@ -3665,13 +3689,44 @@
           if (!state.db.lms.notifications) state.db.lms.notifications = {};
           state.db.lms.notifications[id] = payload;
           DB.writeCache(state.db);
-          playNotificationBell();
           showToast("Đã gửi thông báo đến học sinh!", "success");
           openNotificationsModal();
         } catch (err) {
           showToast("Lỗi gửi thông báo: " + err.message, "error");
         }
       };
+
+      const chkAll = document.getElementById("chkAllNotifs");
+      if (chkAll) {
+        chkAll.onchange = () => {
+          document.querySelectorAll(".chk-notif-item").forEach(cb => {
+            cb.checked = chkAll.checked;
+          });
+        };
+      }
+
+      const btnDelSelected = document.getElementById("btnDeleteSelectedNotifs");
+      if (btnDelSelected) {
+        btnDelSelected.onclick = async () => {
+          const ids = Array.from(document.querySelectorAll(".chk-notif-item:checked")).map(cb => cb.value);
+          if (!ids.length) {
+            showToast("Vui lòng tích chọn ít nhất 1 thông báo để xóa.", "warning");
+            return;
+          }
+          if (!confirm(`Xóa ${ids.length} thông báo đã chọn?`)) return;
+          try {
+            for (const id of ids) {
+              await DB.deleteLmsItem("notifications", id);
+              delete state.db.lms.notifications[id];
+            }
+            DB.writeCache(state.db);
+            showToast(`Đã xóa ${ids.length} thông báo.`, "success");
+            openNotificationsModal();
+          } catch (err) {
+            showToast("Lỗi xóa thông báo: " + err.message, "error");
+          }
+        };
+      }
 
       document.querySelectorAll(".btn-del-notif").forEach(btn => {
         btn.onclick = async () => {

@@ -194,10 +194,16 @@ body.rail-collapsed .rail-hover-zone {
 .nav-scroll {
   flex: 1;
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding-right: 2px;
+}
+
+.nav-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-item,
@@ -1856,4 +1862,224 @@ body[data-theme="dark"] .pill-rose { background: rgba(244, 63, 94, 0.22); color:
   border-radius: 18px;
   border: 2px solid var(--outline);
   box-shadow: var(--shadow-md);
+}
+
+
+/* =========================================================
+   TIMETABLE (THỜI KHÓA BIỂU), TỰ HỌC & FULLSCREEN JITSI
+   ========================================================= */
+.tkb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.tkb-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  margin-bottom: 10px;
+}
+
+.tkb-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  margin-right: 5px;
+}
+
+.tkb-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 820px;
+}
+
+.tkb-table th,
+.tkb-table td {
+  border: 1px solid var(--outline);
+  padding: 6px;
+  vertical-align: top;
+}
+
+.tkb-table th {
+  background: var(--surface-subtle);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 10px 6px;
+}
+
+.tkb-shift-cell {
+  background: var(--info-bg);
+  font-weight: 800;
+  font-size: 12px;
+  text-align: center;
+  vertical-align: middle !important;
+  color: var(--primary);
+  width: 66px;
+}
+
+.tkb-period-cell {
+  background: var(--surface-subtle);
+  text-align: center;
+  font-size: 11.5px;
+  width: 104px;
+}
+
+.tkb-slot-cell {
+  min-width: 110px;
+  height: 58px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.tkb-slot-cell:hover {
+  background: var(--surface-subtle);
+}
+
+.tkb-event-chip {
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  margin-bottom: 4px;
+  border-left: 3px solid var(--primary);
+  background: var(--info-bg);
+  cursor: pointer;
+}
+
+.tkb-event-chip.is-lecture { border-left-color: #2563EB; background: #EFF6FF; color: #1E3A8A; }
+.tkb-event-chip.is-test { border-left-color: #DC2626; background: #FEF2F2; color: #991B1B; }
+.tkb-event-chip.is-virtual { border-left-color: #059669; background: #ECFDF5; color: #065F46; }
+
+body[data-theme="dark"] .tkb-event-chip.is-lecture { background: rgba(37, 99, 235, 0.2); color: #BFDBFE; }
+body[data-theme="dark"] .tkb-event-chip.is-test { background: rgba(220, 38, 38, 0.2); color: #FECACA; }
+body[data-theme="dark"] .tkb-event-chip.is-virtual { background: rgba(5, 150, 105, 0.2); color: #A7F3D0; }
+
+/* Self-Study (Tự học) 2-Pane Builder */
+.tuhoc-split {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.tuhoc-tree {
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tuhoc-topic-card {
+  border: 1px solid var(--outline);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.tuhoc-topic-card.active {
+  border-color: var(--primary);
+  background: var(--info-bg);
+}
+
+/* Fullscreen Jitsi Overlay */
+.jitsi-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #0F172A;
+  display: flex;
+  flex-direction: column;
+}
+
+.jitsi-fullscreen-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #1E293B;
+  color: #FFFFFF;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.jitsi-fullscreen-mount {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+/* Question type dropdown in Quiz Builder */
+.qtype-menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.qtype-dropdown {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  min-width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qtype-dropdown-item {
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.qtype-dropdown-item:hover {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+@media (max-width: 768px) {
+  .tuhoc-split {
+    grid-template-columns: 1fr;
+  }
+  .hero-banner {
+    padding: 18px 16px;
+  }
+  .hero-banner h1 {
+    font-size: 20px;
+  }
+  .hero-stat-pill {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .modal-card, .modal-card.modal-lg {
+    width: 100%;
+    max-width: 100%;
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .nav-bottom {
+    padding: 4px 2px calc(4px + env(safe-area-inset-bottom));
+  }
+  .nav-item-mob span:last-child {
+    font-size: 10px;
+  }
 }
