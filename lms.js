@@ -12,7 +12,8 @@
     "materials",
     "curriculum",
     "meetings",
-    "student_qr"
+    "student_qr",
+    "student_classes"
   ];
 
   let studentQrInstance = null;
@@ -122,49 +123,49 @@
       view: "lectures",
       title: "Bài giảng",
       desc: "Bài giảng trực tuyến (Text, Nhúng, File & Câu hỏi theo giây)",
-      accent: "#2563EB",
-      bg: "#EFF6FF",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/><line x1="6" y1="8" x2="8" y2="8" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/><line x1="6" y1="8" x2="8" y2="8" stroke="#F59E0B"/></svg>`
     },
     {
       view: "tests",
       title: "Bài kiểm tra",
       desc: "Ôn luyện, kiểm tra, tự chấm & chống gian lận",
-      accent: "#EA580C",
-      bg: "#FFF7ED",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M9 15l2 2 4-4" stroke="#F97316"/><line x1="9" y1="9" x2="15" y2="9"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M9 15l2 2 4-4" stroke="#F59E0B"/><line x1="9" y1="9" x2="15" y2="9"/></svg>`
     },
     {
       view: "virtual_class",
       title: "Lớp học ảo",
       desc: "Phòng học trực tuyến qua nền tảng Jitsi Meet",
-      accent: "#7C3AED",
-      bg: "#F5F3FF",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="8" cy="18" r="2" stroke="#F97316"/><path d="M4 22c0-1.5 1.8-2.5 4-2.5s4 1 4 2.5" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="8" cy="18" r="2" stroke="#F59E0B"/><path d="M4 22c0-1.5 1.8-2.5 4-2.5s4 1 4 2.5" stroke="#F59E0B"/></svg>`
     },
     {
       view: "exams",
       title: "Kì thi",
       desc: "Kỳ thi khảo thí trực tuyến có tính giờ & giám sát",
-      accent: "#E11D48",
-      bg: "#FFF1F2",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 12l5-5" stroke="#F97316"/><path d="M15 7h2v2" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 12l5-5" stroke="#F59E0B"/><path d="M15 7h2v2" stroke="#F59E0B"/></svg>`
     },
     {
       view: "schedule",
       title: "Thời khóa biểu",
       desc: "Xem thời khóa biểu học thi trực tuyến",
-      accent: "#0D9488",
-      bg: "#F0FDFA",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4" stroke="#F59E0B"/></svg>`
     },
     {
       view: "gradebook",
       title: "Bảng điểm",
       desc: "Bảng điểm ĐĐGtx, ĐĐGgk, ĐĐGck & xếp loại",
-      accent: "#059669",
-      bg: "#ECFDF5",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/><path d="M4 20c3-2 13-2 16 0" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/><path d="M4 20c3-2 13-2 16 0" stroke="#F59E0B"/></svg>`
     },
     {
       view: "online_hub",
@@ -172,31 +173,31 @@
       desc: "Các tính năng hỗ trợ dạy học, kiểm tra, đánh giá trực tuyến",
       accent: "#D97706",
       bg: "#FFFBEB",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8" stroke="#F97316"/></svg>`
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8" stroke="#F59E0B"/></svg>`
     },
     {
       view: "materials",
       title: "Kho học liệu",
       desc: "Kho học liệu dùng chung cho từng đơn vị",
-      accent: "#0284C7",
-      bg: "#F0F9FF",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h14a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2H6a2 2 0 0 0-2 2v0a2 2 0 0 0 2 2h14"/><line x1="8" y1="8" x2="14" y2="8" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h14a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2H6a2 2 0 0 0-2 2v0a2 2 0 0 0 2 2h14"/><line x1="8" y1="8" x2="14" y2="8" stroke="#F59E0B"/></svg>`
     },
     {
       view: "curriculum",
       title: "Chương trình học",
       desc: "Các nội dung tham khảo, bổ trợ",
-      accent: "#C026D3",
-      bg: "#FDF4FF",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5" stroke="#F59E0B"/></svg>`
     },
     {
       view: "meetings",
       title: "Họp trực tuyến",
       desc: "Họp trực tuyến",
-      accent: "#4F46E5",
-      bg: "#EEF2FF",
-      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><polygon points="10 8 15 11 10 14 10 8" stroke="#F97316"/></svg>`
+      accent: "#D97706",
+      bg: "#FFFBEB",
+      icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><polygon points="10 8 15 11 10 14 10 8" stroke="#F59E0B"/></svg>`
     }
   ];
 
@@ -293,6 +294,8 @@
     const c = ctx();
     const esc = c.esc;
     const classes = c.getClassesList();
+    const myClassIds = getStudentClassIds();
+    const myClasses = myClassIds.length ? classes.filter(cl => myClassIds.includes(cl.id)) : classes;
     const openSessions = [];
     classes.forEach(cls => {
       c.getSessionsForClass(cls.id).forEach(ses => {
@@ -302,15 +305,61 @@
       });
     });
 
+    // Build personal attendance report rows for this student
+    let totalPresent = 0;
+    let totalLate = 0;
+    let totalExcused = 0;
+    let totalUnexcused = 0;
+    const myReportRows = [];
+    myClasses.forEach(cls => {
+      const stu = findMatchingStudentRecord(cls.id);
+      c.getSessionsForClass(cls.id).forEach(ses => {
+        const attMap = c.getAttendanceMap(cls.id, ses.id);
+        const rec = stu ? attMap[stu.id] : null;
+        let statusText = ses.status === "open" ? "Chưa điểm danh" : "Vắng không phép";
+        let pillCls = ses.status === "open" ? "pill-muted" : "pill-red";
+        if (rec) {
+          if (rec.status === "present") {
+            statusText = "Có mặt";
+            pillCls = "pill-green";
+            totalPresent++;
+          } else if (rec.status === "late") {
+            statusText = "Đi muộn";
+            pillCls = "pill-orange";
+            totalLate++;
+          } else if (rec.status === "excused") {
+            statusText = "Vắng có phép";
+            pillCls = "pill-muted";
+            totalExcused++;
+          } else if (rec.status === "unexcused") {
+            statusText = "Vắng không phép";
+            pillCls = "pill-red";
+            totalUnexcused++;
+          }
+        } else if (ses.status !== "open") {
+          totalUnexcused++;
+        }
+        myReportRows.push({
+          clsName: cls.name,
+          sesTitle: ses.title,
+          date: c.formatDateVN(ses.date),
+          shift: ses.shift || "Sáng",
+          statusText,
+          pillCls,
+          scannedAt: rec?.scannedAt ? c.formatTime(rec.scannedAt) : "—"
+        });
+      });
+    });
+
     return `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Tự quét mã QR điểm danh</h1>
-          <p class="page-subtitle">Hướng camera vào mã QR phiên điểm danh của giáo viên hoặc nhập mã phiên 6 ký tự.</p>
+          <h1 class="page-title">Điểm danh &amp; Báo cáo cá nhân</h1>
+          <p class="page-subtitle">Quét mã QR (đổi mỗi 10 giây) của giáo viên để điểm danh và xem thống kê điểm danh của riêng bạn.</p>
         </div>
       </div>
 
-      <div class="session-split">
+      <div class="session-split" style="margin-bottom:20px;">
         <section class="card scanner-panel">
           <div class="scanner-eyebrow">CAMERA QUÉT MÃ PHIÊN</div>
           <div class="qr-reader-frame" id="studentQrReaderBox" style="margin-top:10px;">
@@ -333,7 +382,7 @@
         <section class="card">
           <h2 class="card-title" style="margin-bottom:8px;">Nhập mã phiên thủ công</h2>
           <p style="font-size:13px;color:var(--on-surface-muted);margin:0 0 12px;">
-            Nếu không dùng được camera, hãy nhập mã phiên 6 ký tự hiển thị trên màn hình giáo viên.
+            Nhập mã phiên 6 ký tự đang hiển thị trên màn hình giáo viên (tự động đổi sau mỗi 10 giây).
           </p>
           <form id="stuPinForm" class="manual-input-row" style="margin-bottom:18px;">
             <input class="input-control mono" id="stuPinInput" type="text" placeholder="Nhập mã phiên (VD: A1B2C3)..." required />
@@ -363,6 +412,46 @@
           ` : `<p style="font-size:13px;color:var(--on-surface-muted);">Hiện chưa có phiên điểm danh nào đang mở.</p>`}
         </section>
       </div>
+
+      <section class="card">
+        <div class="card-header-row">
+          <div class="card-title-group">
+            <h2 class="card-title">Báo cáo điểm danh cá nhân của bạn</h2>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <span class="pill pill-green">Có mặt: ${totalPresent}</span>
+            <span class="pill pill-orange">Đi muộn: ${totalLate}</span>
+            <span class="pill pill-muted">Vắng (P): ${totalExcused}</span>
+            <span class="pill pill-red">Vắng (KP): ${totalUnexcused}</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>LỚP HỌC</th>
+                <th>BUỔI HỌC</th>
+                <th>NGÀY · CA</th>
+                <th>TRẠNG THÁI</th>
+                <th>GIỜ ĐIỂM DANH</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${myReportRows.length ? myReportRows.map((r, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><strong>${esc(r.clsName)}</strong></td>
+                  <td>${esc(r.sesTitle)}</td>
+                  <td>${esc(r.date)} · ${esc(r.shift)}</td>
+                  <td><span class="pill ${r.pillCls}">${esc(r.statusText)}</span></td>
+                  <td class="mono">${esc(r.scannedAt)}</td>
+                </tr>
+              `).join("") : `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--on-surface-muted);">Bạn chưa có dữ liệu buổi điểm danh nào.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </section>
     `;
   }
 
@@ -373,16 +462,24 @@
 
     let targetClassId = "";
     let targetSessionId = "";
+    let scannedPin = "";
 
     if (text.startsWith("SESSION_QR|")) {
       const parts = text.split("|");
       targetClassId = parts[1] || "";
       targetSessionId = parts[2] || "";
+      scannedPin = parts[3] || "";
+      const sesCheck = c.state.db.sessions?.[targetClassId]?.[targetSessionId];
+      if (sesCheck && scannedPin && !c.verifySessionQrPin(sesCheck, scannedPin)) {
+        c.playBeep(false);
+        c.showToast("Mã QR đã hết hạn (quá 10 giây). Vui lòng quét mã mới trên màn hình giáo viên!", "warning");
+        return;
+      }
     } else {
       const pinUpper = text.toUpperCase();
       for (const cls of c.getClassesList()) {
         for (const ses of c.getSessionsForClass(cls.id)) {
-          if (ses.status === "open" && c.getSessionPin(ses).toUpperCase() === pinUpper) {
+          if (ses.status === "open" && c.verifySessionQrPin(ses, pinUpper)) {
             targetClassId = cls.id;
             targetSessionId = ses.id;
             break;
@@ -1126,9 +1223,83 @@
     });
   }
 
+  function renderStudentClassesView() {
+    const c = ctx();
+    const esc = c.esc;
+    const myClassIds = getStudentClassIds();
+    const myClasses = myClassIds.length
+      ? c.getClassesList().filter(cl => myClassIds.includes(cl.id))
+      : [];
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Lớp học của bạn</h1>
+          <p class="page-subtitle">Danh sách các lớp học bạn đang tham gia do Admin / Phụ trách phân công.</p>
+        </div>
+      </div>
+
+      ${myClasses.length ? `
+        <div class="lms-grid">
+          ${myClasses.map(cls => {
+            const sessionsCount = c.getSessionsForClass(cls.id).length;
+            const studentsCount = c.getStudentsForClass(cls.id).length;
+            return `
+              <article class="lms-card" style="--card-accent:var(--primary);">
+                <div class="lms-card-head">
+                  <h3 class="lms-card-title">${esc(cls.name)}</h3>
+                  ${cls.code ? `<span class="pill pill-orange mono">${esc(cls.code)}</span>` : ""}
+                </div>
+                <div class="lms-card-meta">
+                  ${cls.teacher ? `<span>Giáo viên: <strong>${esc(cls.teacher)}</strong></span>` : ""}
+                  <span>Sĩ số: <strong>${studentsCount}</strong></span>
+                  <span>Số buổi: <strong>${sessionsCount}</strong></span>
+                </div>
+                ${cls.schedule ? `<div style="font-size:12.5px;color:var(--on-surface-muted);">Lịch học: ${esc(cls.schedule)}</div>` : ""}
+                <div class="lms-card-actions">
+                  <button class="btn btn-primary btn-xs btn-stu-cls-goto" data-cid="${esc(cls.id)}" data-view="lectures" type="button">Bài giảng</button>
+                  <button class="btn btn-outline btn-xs btn-stu-cls-goto" data-cid="${esc(cls.id)}" data-view="student_qr" type="button">Điểm danh</button>
+                  <button class="btn btn-outline btn-xs btn-stu-cls-goto" data-cid="${esc(cls.id)}" data-view="gradebook" type="button">Bảng điểm</button>
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : `
+        <section class="card" style="text-align:center;padding:38px;">
+          <p style="margin:0;color:var(--on-surface-muted);">Tài khoản của bạn chưa được gán vào lớp học nào. Vui lòng liên hệ Giáo viên / Admin.</p>
+        </section>
+      `}
+    `;
+  }
+
+  function bindStudentClassesView() {
+    const c = ctx();
+    document.querySelectorAll(".btn-stu-cls-goto").forEach(btn => {
+      btn.onclick = () => {
+        c.state.selectedClassId = btn.dataset.cid;
+        c.setView(btn.dataset.view);
+      };
+    });
+  }
+
   // =========================================================
-  // 5. GRADEBOOK (ĐĐGtx HS1, ĐĐGgk HS2, ĐĐGck HS3 + TỔNG KẾT + XẾP LOẠI)
+  // 5. GRADEBOOK (ĐĐGtx HS1, ĐĐGgk HS2, ĐĐGck HS3 + CÁCH NHAU DẤU CÁCH)
   // =========================================================
+  function parseSpaceScores(rawStr) {
+    if (rawStr === null || rawStr === undefined || rawStr === "") return [];
+    return String(rawStr)
+      .trim()
+      .split(/\s+/)
+      .map(s => Number(s.replace(",", ".")))
+      .filter(n => !isNaN(n) && n >= 0 && n <= 10);
+  }
+
+  function avgOfNums(nums) {
+    if (!nums.length) return null;
+    return nums.reduce((a, b) => a + b, 0) / nums.length;
+  }
+
   function calcGradeRank(avg) {
     if (avg === null || isNaN(avg)) return { label: "—", cls: "pill-muted" };
     if (avg >= 8.0) return { label: "Giỏi", cls: "pill-green" };
@@ -1177,19 +1348,22 @@
       const testSubs = stuSubs.filter(s => s.targetType === "test");
       const examSubs = stuSubs.filter(s => s.targetType === "exam");
 
-      const autoTx = testSubs.length ? Math.round((testSubs.reduce((a, b) => a + Number(b.score || 0), 0) / testSubs.length) * 10) / 10 : "";
-      const autoGk = testSubs.length > 1 ? testSubs[0].score : "";
-      const autoCk = examSubs.length ? examSubs[0].score : "";
+      const autoTxStr = testSubs.map(s => s.score).join(" ");
+      const autoCkStr = examSubs.length ? String(examSubs[0].score) : "";
 
-      const txVal = man.tx !== undefined && man.tx !== "" ? Number(man.tx) : (autoTx !== "" ? Number(autoTx) : null);
-      const gkVal = man.gk !== undefined && man.gk !== "" ? Number(man.gk) : (autoGk !== "" ? Number(autoGk) : null);
-      const ckVal = man.ck !== undefined && man.ck !== "" ? Number(man.ck) : (autoCk !== "" ? Number(autoCk) : null);
+      const txRaw = man.tx !== undefined && man.tx !== "" ? String(man.tx) : autoTxStr;
+      const gkRaw = man.gk !== undefined && man.gk !== "" ? String(man.gk) : "";
+      const ckRaw = man.ck !== undefined && man.ck !== "" ? String(man.ck) : autoCkStr;
+
+      const txAvg = avgOfNums(parseSpaceScores(txRaw));
+      const gkAvg = avgOfNums(parseSpaceScores(gkRaw));
+      const ckAvg = avgOfNums(parseSpaceScores(ckRaw));
 
       let wSum = 0;
       let wTot = 0;
-      if (txVal !== null && !isNaN(txVal)) { wSum += txVal * 1; wTot += 1; }
-      if (gkVal !== null && !isNaN(gkVal)) { wSum += gkVal * 2; wTot += 2; }
-      if (ckVal !== null && !isNaN(ckVal)) { wSum += ckVal * 3; wTot += 3; }
+      if (txAvg !== null) { wSum += txAvg * 1; wTot += 1; }
+      if (gkAvg !== null) { wSum += gkAvg * 2; wTot += 2; }
+      if (ckAvg !== null) { wSum += ckAvg * 3; wTot += 3; }
       const finalAvg = wTot > 0 ? Math.round((wSum / wTot) * 10) / 10 : null;
       const rank = calcGradeRank(finalAvg);
 
@@ -1199,13 +1373,13 @@
           <td class="mono">${esc(stu.studentCode || "—")}</td>
           <td><strong>${esc(stu.fullName)}</strong></td>
           <td style="text-align:center;">
-            ${canEdit ? `<input class="input-control gb-inp" data-key="${esc(key)}" data-field="tx" type="number" min="0" max="10" step="0.1" value="${txVal !== null ? txVal : ""}" style="width:76px;height:34px;text-align:center;margin:0 auto;" />` : `<strong>${txVal !== null ? txVal : "—"}</strong>`}
+            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(key)}" data-field="tx" type="text" placeholder="VD: 9 8.5 10" value="${esc(txRaw)}" style="min-width:120px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(txRaw || "—")}</strong>`}
           </td>
           <td style="text-align:center;">
-            ${canEdit ? `<input class="input-control gb-inp" data-key="${esc(key)}" data-field="gk" type="number" min="0" max="10" step="0.1" value="${gkVal !== null ? gkVal : ""}" style="width:76px;height:34px;text-align:center;margin:0 auto;" />` : `<strong>${gkVal !== null ? gkVal : "—"}</strong>`}
+            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(key)}" data-field="gk" type="text" placeholder="VD: 8.5" value="${esc(gkRaw)}" style="min-width:100px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(gkRaw || "—")}</strong>`}
           </td>
           <td style="text-align:center;">
-            ${canEdit ? `<input class="input-control gb-inp" data-key="${esc(key)}" data-field="ck" type="number" min="0" max="10" step="0.1" value="${ckVal !== null ? ckVal : ""}" style="width:76px;height:34px;text-align:center;margin:0 auto;" />` : `<strong>${ckVal !== null ? ckVal : "—"}</strong>`}
+            ${canEdit ? `<input class="input-control gb-inp mono" data-key="${esc(key)}" data-field="ck" type="text" placeholder="VD: 9" value="${esc(ckRaw)}" style="min-width:100px;height:34px;text-align:center;margin:0 auto;" />` : `<strong class="mono">${esc(ckRaw || "—")}</strong>`}
           </td>
           <td style="text-align:center;"><strong style="font-size:15px;color:var(--primary);">${finalAvg !== null ? finalAvg : "—"}</strong></td>
           <td style="text-align:center;"><span class="pill ${rank.cls}">${rank.label}</span></td>
@@ -1317,7 +1491,7 @@
           const key = inp.dataset.key;
           const field = inp.dataset.field;
           if (!map[key]) map[key] = {};
-          map[key][field] = inp.value !== "" ? Number(inp.value) : "";
+          map[key][field] = inp.value.trim();
         });
         try {
           await c.DB.saveLmsItem("gradebook_manual", classId, map);
@@ -2043,6 +2217,7 @@
     render(viewName) {
       if (viewName === "overview") return renderOverview();
       if (viewName === "student_qr") return renderStudentQrView();
+      if (viewName === "student_classes") return renderStudentClassesView();
       if (viewName === "lectures") return renderLecturesView();
       if (viewName === "virtual_class") return renderVirtualClassView();
       if (viewName === "gradebook") return renderGradebookView();
@@ -2054,6 +2229,7 @@
     bind(viewName) {
       if (viewName === "overview") return bindOverview();
       if (viewName === "student_qr") return bindStudentQrView();
+      if (viewName === "student_classes") return bindStudentClassesView();
       if (viewName === "lectures") return bindLecturesView();
       if (viewName === "virtual_class") return bindVirtualClassView();
       if (viewName === "gradebook") return bindGradebookView();

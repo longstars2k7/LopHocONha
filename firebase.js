@@ -96,7 +96,8 @@
         curriculum: lmsRaw.curriculum || {},
         meetings: lmsRaw.meetings || {},
         submissions: lmsRaw.submissions || {},
-        gradebook_manual: lmsRaw.gradebook_manual || {}
+        gradebook_manual: lmsRaw.gradebook_manual || {},
+        notifications: lmsRaw.notifications || {}
       }
     };
     writeCache(normalized);

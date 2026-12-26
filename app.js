@@ -5,6 +5,7 @@
   const SESSION_STORAGE_KEY = "diemdanh_session_user_v1";
   const THEME_KEY = "diemdanh_theme_v1";
   const RAIL_KEY = "diemdanh_rail_v1";
+  const NOTIF_SEEN_KEY = "lophoconha_notif_seen_v1";
 
   const state = {
     view: "overview", // overview | schedule | tasks | lectures | virtual_class | tests | exams | gradebook | online_hub | materials | curriculum | meetings | student_qr | classes | students | sessions | reports | accounts
@@ -19,6 +20,7 @@
     manualSearch: "",
     selectedStudents: {},
     scanStatusMode: "present", // present | late
+    sessionQrMode: "scan_student", // scan_student | show_session_qr
     scannerActive: false,
     cameraFacing: "environment", // environment | user
     cameraZoom: 1,
@@ -46,13 +48,16 @@
         materials: {},
         curriculum: {},
         meetings: {},
-        submissions: {}
+        submissions: {},
+        gradebook_manual: {},
+        notifications: {}
       }
     }
   };
 
   let html5QrInstance = null;
   let pollTimer = null;
+  let sessionQrTimer = null;
   let lastScanToken = "";
   let lastScanAt = 0;
 
@@ -111,6 +116,71 @@
     } catch {
       // ignore audio context errors
     }
+  }
+
+  function playNotificationBell() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const notes = [880, 1174.66];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.14);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime + i * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.14);
+        osc.stop(ctx.currentTime + i * 0.14 + 0.35);
+      });
+    } catch {
+      // ignore audio context errors
+    }
+  }
+
+  function getSeenNotifIds() {
+    try {
+      const raw = localStorage.getItem(NOTIF_SEEN_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function markAllNotifsSeen(ids) {
+    try {
+      const cur = new Set(getSeenNotifIds());
+      ids.forEach(id => cur.add(id));
+      localStorage.setItem(NOTIF_SEEN_KEY, JSON.stringify(Array.from(cur)));
+    } catch {}
+  }
+
+  function getNotificationsForUser() {
+    const all = Object.values((state.db.lms && state.db.lms.notifications) || {}).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (isStudent()) {
+      const cids = Array.isArray(state.auth?.classIds) ? state.auth.classIds : (state.auth?.classId ? [state.auth.classId] : []);
+      return all.filter(n => !n.classId || cids.includes(n.classId));
+    }
+    return all;
+  }
+
+  function getUnreadNotificationCount() {
+    if (!isLoggedIn()) return 0;
+    const seen = new Set(getSeenNotifIds());
+    return getNotificationsForUser().filter(n => !seen.has(n.id)).length;
+  }
+
+  function updateNotificationBadge() {
+    const bell = document.getElementById("btnNotifBell");
+    const badge = document.getElementById("notifBadge");
+    if (!bell || !badge) return;
+    const logged = isLoggedIn();
+    bell.style.display = logged ? "inline-flex" : "none";
+    if (!logged) return;
+    const unread = getUnreadNotificationCount();
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.style.display = unread > 0 ? "inline-flex" : "none";
   }
 
   function showToast(message, type = "success") {
@@ -267,6 +337,16 @@
         }
       }
       setSyncStatus("online", "Đã đồng bộ");
+      if (isStudent() && prevSig !== nextSig) {
+        const prevNotifs = JSON.parse(prevSig || "{}")?.lms?.notifications || {};
+        const nextNotifs = data?.lms?.notifications || {};
+        const newlyAdded = Object.keys(nextNotifs).filter(id => !prevNotifs[id]);
+        if (newlyAdded.length && prevSig !== JSON.stringify({})) {
+          playNotificationBell();
+          showToast("Bạn có thông báo mới từ giáo viên!", "info");
+        }
+      }
+      updateNotificationBadge();
       if (!silent || prevSig !== nextSig) {
         render();
       }
@@ -425,7 +505,7 @@
     if (logged && student && staffOnlyViews.includes(state.view)) {
       state.view = "overview";
     }
-    if (logged && staffOrAdmin && state.view === "student_qr") {
+    if (logged && staffOrAdmin && (state.view === "student_qr" || state.view === "student_classes")) {
       state.view = "sessions";
     }
 
@@ -454,6 +534,7 @@
       userChip.style.display = "none";
       btnOpenLogin.style.display = "none";
     }
+    updateNotificationBadge();
   }
 
   function setView(viewName) {
@@ -1762,46 +1843,62 @@
                 ${isLoggedIn() ? `<button class="btn btn-danger-outline btn-xs" id="btnDeleteSession" type="button">Xóa phiên</button>` : ""}
               </div>
 
-              <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;">
-                <span style="font-size:12px;color:var(--on-surface-muted);">Chế độ khi quét:</span>
-                <select class="select-control" id="scanModeSelect" style="width:auto;height:32px;font-size:12.5px;padding:0 10px;">
-                  <option value="present" ${state.scanStatusMode === "present" ? "selected" : ""}>Có mặt</option>
-                  <option value="late" ${state.scanStatusMode === "late" ? "selected" : ""}>Đi muộn</option>
-                </select>
+              <div class="tab-bar" style="justify-content:center;margin:10px 0;">
+                <button class="tab-btn ${state.sessionQrMode !== "show_session_qr" ? "active" : ""}" id="btnModeScanStudent" type="button" style="padding:6px 12px;font-size:12px;">Quét QR cố định HS</button>
+                <button class="tab-btn ${state.sessionQrMode === "show_session_qr" ? "active" : ""}" id="btnModeShowSessionQr" type="button" style="padding:6px 12px;font-size:12px;">Chiếu QR tự quét (10s)</button>
               </div>
 
-              <div class="qr-reader-frame" id="qrReaderBox">
-                ${!state.scannerActive ? `
-                  <div class="qr-reader-placeholder">
-                    <div style="font-weight:700;margin-bottom:6px;">Camera chưa bật</div>
-                    <div>Phụ trách bấm <strong>Bật Camera quét QR</strong> bên dưới để đưa mã QR cố định của học sinh vào khung hình.</div>
+              ${state.sessionQrMode === "show_session_qr" ? `
+                <div style="text-align:center;padding:8px 0;">
+                  <div class="session-qr-box" id="inlineSessionQrBox"></div>
+                  <div style="margin-top:10px;font-size:13px;">
+                    Mã phiên (đổi sau <strong class="mono" id="inlineQrCountdown" style="color:var(--accent-orange);">10s</strong>):
+                    <div class="mono" id="inlineQrPin" style="font-size:20px;font-weight:800;color:var(--primary);letter-spacing:3px;margin-top:4px;">------</div>
+                  </div>
+                  <button class="btn btn-outline btn-sm" id="btnExpandSessionQr" type="button" style="margin-top:10px;">Phóng to mã QR</button>
+                </div>
+              ` : `
+                <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;">
+                  <span style="font-size:12px;color:var(--on-surface-muted);">Chế độ khi quét:</span>
+                  <select class="select-control" id="scanModeSelect" style="width:auto;height:32px;font-size:12.5px;padding:0 10px;">
+                    <option value="present" ${state.scanStatusMode === "present" ? "selected" : ""}>Có mặt</option>
+                    <option value="late" ${state.scanStatusMode === "late" ? "selected" : ""}>Đi muộn</option>
+                  </select>
+                </div>
+
+                <div class="qr-reader-frame" id="qrReaderBox">
+                  ${!state.scannerActive ? `
+                    <div class="qr-reader-placeholder">
+                      <div style="font-weight:700;margin-bottom:6px;">Camera chưa bật</div>
+                      <div>Phụ trách bấm <strong>Bật Camera quét QR</strong> bên dưới để đưa mã QR cố định của học sinh vào khung hình.</div>
+                    </div>
+                  ` : ""}
+                </div>
+
+                ${state.scannerActive ? `
+                  <div class="camera-zoom-bar" id="cameraZoomBar">
+                    <button class="btn btn-outline btn-xs" id="btnZoomOut" type="button" title="Thu nhỏ">−</button>
+                    <input class="zoom-slider" id="cameraZoomSlider" type="range" min="${state.cameraZoomMin}" max="${state.cameraZoomMax}" step="${state.cameraZoomStep}" value="${state.cameraZoom}" />
+                    <button class="btn btn-outline btn-xs" id="btnZoomIn" type="button" title="Phóng to">+</button>
+                    <span class="mono" id="cameraZoomLabel" style="font-size:12px;font-weight:700;min-width:36px;">${Number(state.cameraZoom).toFixed(1)}x</span>
                   </div>
                 ` : ""}
-              </div>
 
-              ${state.scannerActive ? `
-                <div class="camera-zoom-bar" id="cameraZoomBar">
-                  <button class="btn btn-outline btn-xs" id="btnZoomOut" type="button" title="Thu nhỏ">−</button>
-                  <input class="zoom-slider" id="cameraZoomSlider" type="range" min="${state.cameraZoomMin}" max="${state.cameraZoomMax}" step="${state.cameraZoomStep}" value="${state.cameraZoom}" />
-                  <button class="btn btn-outline btn-xs" id="btnZoomIn" type="button" title="Phóng to">+</button>
-                  <span class="mono" id="cameraZoomLabel" style="font-size:12px;font-weight:700;min-width:36px;">${Number(state.cameraZoom).toFixed(1)}x</span>
-                </div>
-              ` : ""}
-
-              <div style="display:flex;flex-direction:column;gap:8px;">
-                <button class="btn btn-primary" id="btnToggleCamera" type="button" ${activeSession.status !== "open" ? "disabled" : ""}>
-                  ${state.scannerActive ? "Tắt Camera" : "Bật Camera quét QR"}
-                </button>
-                ${state.scannerActive ? `
-                  <button class="btn btn-outline btn-sm" id="btnSwitchCamera" type="button">
-                    ⇄ Đổi camera (${state.cameraFacing === "environment" ? "Sau → Trước" : "Trước → Sau"})
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                  <button class="btn btn-primary" id="btnToggleCamera" type="button" ${activeSession.status !== "open" ? "disabled" : ""}>
+                    ${state.scannerActive ? "Tắt Camera" : "Bật Camera quét QR"}
                   </button>
-                ` : ""}
-                <label class="btn btn-outline btn-sm" style="cursor:${activeSession.status === "open" ? "pointer" : "not-allowed"};">
-                  Quét từ file ảnh QR
-                  <input id="qrImageFileInput" type="file" accept="image/*" hidden ${activeSession.status !== "open" ? "disabled" : ""} />
-                </label>
-              </div>
+                  ${state.scannerActive ? `
+                    <button class="btn btn-outline btn-sm" id="btnSwitchCamera" type="button">
+                      ⇄ Đổi camera (${state.cameraFacing === "environment" ? "Sau → Trước" : "Trước → Sau"})
+                    </button>
+                  ` : ""}
+                  <label class="btn btn-outline btn-sm" style="cursor:${activeSession.status === "open" ? "pointer" : "not-allowed"};">
+                    Quét từ file ảnh QR
+                    <input id="qrImageFileInput" type="file" accept="image/*" hidden ${activeSession.status !== "open" ? "disabled" : ""} />
+                  </label>
+                </div>
+              `}
             </section>
 
             <!-- Right: Live Attendance List -->
@@ -1961,7 +2058,35 @@
       };
     });
 
-    if (!activeSession) return;
+    if (!activeSession) {
+      stopSessionQrTicker();
+      return;
+    }
+
+    const btnModeScan = document.getElementById("btnModeScanStudent");
+    const btnModeShow = document.getElementById("btnModeShowSessionQr");
+    if (btnModeScan) {
+      btnModeScan.onclick = () => {
+        stopSessionQrTicker();
+        state.sessionQrMode = "scan_student";
+        render();
+      };
+    }
+    if (btnModeShow) {
+      btnModeShow.onclick = () => {
+        stopQrScanner();
+        state.sessionQrMode = "show_session_qr";
+        render();
+      };
+    }
+
+    if (state.sessionQrMode === "show_session_qr") {
+      startSessionQrTicker(cls, activeSession, "inlineSessionQrBox", "inlineQrPin", "inlineQrCountdown");
+      const btnExpand = document.getElementById("btnExpandSessionQr");
+      if (btnExpand) btnExpand.onclick = () => openSessionQrModal(cls, activeSession);
+    } else {
+      stopSessionQrTicker();
+    }
 
     const scanMode = document.getElementById("scanModeSelect");
     if (scanMode) {
@@ -2355,17 +2480,84 @@
   }
 
   function getSessionPin(ses) {
-    if (ses.pin) return ses.pin;
-    const raw = String(ses.id || "SES").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-    return (raw.slice(-6) || "QR1234").padStart(6, "X");
+    return getRotatingSessionPin(ses, 0);
+  }
+
+  function getRotatingSessionPin(ses, slotOffset = 0) {
+    const slot = Math.floor(Date.now() / 10000) + slotOffset;
+    const base = `${ses.id || "SES"}_${ses.createdAt || 0}_${slot}`;
+    let h = 2166136261;
+    for (let i = 0; i < base.length; i++) {
+      h ^= base.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    let val = h >>> 0;
+    for (let i = 0; i < 6; i++) {
+      code += chars[val % chars.length];
+      val = Math.floor(val / chars.length) + (i + 7) * 13;
+    }
+    return code;
+  }
+
+  function verifySessionQrPin(ses, pin) {
+    const clean = String(pin || "").trim().toUpperCase();
+    if (!clean) return false;
+    return (
+      clean === getRotatingSessionPin(ses, 0) ||
+      clean === getRotatingSessionPin(ses, -1)
+    );
+  }
+
+  function stopSessionQrTicker() {
+    if (sessionQrTimer) {
+      clearInterval(sessionQrTimer);
+      sessionQrTimer = null;
+    }
+  }
+
+  function startSessionQrTicker(cls, ses, qrBoxId, pinId, countdownId) {
+    stopSessionQrTicker();
+    let lastSlot = -1;
+    const update = () => {
+      const box = document.getElementById(qrBoxId);
+      const pinEl = document.getElementById(pinId);
+      const cdEl = document.getElementById(countdownId);
+      if (!box) {
+        stopSessionQrTicker();
+        return;
+      }
+      const now = Date.now();
+      const slot = Math.floor(now / 10000);
+      const remain = 10 - Math.floor((now % 10000) / 1000);
+      if (cdEl) cdEl.textContent = `${remain}s`;
+      if (slot !== lastSlot) {
+        lastSlot = slot;
+        const pin = getRotatingSessionPin(ses, 0);
+        if (pinEl) pinEl.textContent = pin;
+        const qrPayload = `SESSION_QR|${cls.id}|${ses.id}|${pin}`;
+        box.innerHTML = "";
+        if (window.QRCode) {
+          new window.QRCode(box, {
+            text: qrPayload,
+            width: qrBoxId === "sessionQrContainer" ? 240 : 196,
+            height: qrBoxId === "sessionQrContainer" ? 240 : 196,
+            colorDark: "#1F2421",
+            colorLight: "#FFFFFF",
+            correctLevel: window.QRCode.CorrectLevel.M
+          });
+        }
+      }
+    };
+    update();
+    sessionQrTimer = setInterval(update, 400);
   }
 
   function openSessionQrModal(cls, ses) {
-    const pin = getSessionPin(ses);
-    const qrPayload = `SESSION_QR|${cls.id}|${ses.id}|${pin}`;
     openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">Mã QR Phiên điểm danh (Học sinh tự quét)</h3>
+        <h3 class="modal-title">Mã QR Phiên điểm danh (Tự đổi sau 10 giây)</h3>
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <div style="text-align:center;padding:8px 0;">
@@ -2378,27 +2570,23 @@
         </div>
         <div class="session-qr-box" id="sessionQrContainer"></div>
         <div style="margin-top:14px;font-size:13px;color:var(--on-surface-muted);">
-          Hoặc học sinh nhập mã phiên:
-          <strong class="mono" style="font-size:18px;color:var(--primary);letter-spacing:2px;margin-left:6px;">${esc(pin)}</strong>
+          Mã tự động đổi sau <strong class="mono" id="modalQrCountdown" style="color:var(--primary);">10s</strong> · Mã phiên:
+          <strong class="mono" id="modalQrPin" style="font-size:20px;color:var(--primary);letter-spacing:3px;margin-left:6px;">------</strong>
         </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" id="btnDoneModal" type="button">Xong</button>
       </div>
     `);
-    document.getElementById("btnCloseModal").onclick = closeModal;
-    document.getElementById("btnDoneModal").onclick = closeModal;
-    const box = document.getElementById("sessionQrContainer");
-    if (box && window.QRCode) {
-      new window.QRCode(box, {
-        text: qrPayload,
-        width: 240,
-        height: 240,
-        colorDark: "#0F172A",
-        colorLight: "#FFFFFF",
-        correctLevel: window.QRCode.CorrectLevel.M
-      });
-    }
+    const cleanup = () => {
+      closeModal();
+      if (state.view === "sessions" && state.sessionQrMode === "show_session_qr") {
+        render();
+      }
+    };
+    document.getElementById("btnCloseModal").onclick = cleanup;
+    document.getElementById("btnDoneModal").onclick = cleanup;
+    startSessionQrTicker(cls, ses, "sessionQrContainer", "modalQrPin", "modalQrCountdown");
   }
 
   // =========================================================
@@ -3283,6 +3471,170 @@
     }, 1000);
   }
 
+  function openNotificationsModal() {
+    const list = getNotificationsForUser();
+    const canSend = isTeacherOrAdmin();
+    const classes = getClassesList();
+    markAllNotifsSeen(list.map(n => n.id));
+    updateNotificationBadge();
+
+    openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">${canSend ? "Gửi &amp; Quản lý thông báo" : "Thông báo từ giáo viên"}</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+
+      ${canSend ? `
+        <form id="notifSendForm" style="margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--outline);">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="notifTitle">Tiêu đề thông báo *</label>
+              <input class="input-control" id="notifTitle" type="text" required placeholder="VD: Lịch kiểm tra tuần này..." />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="notifClassId">Gửi tới lớp</label>
+              <select class="select-control" id="notifClassId">
+                <option value="">Tất cả học sinh</option>
+                ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Nội dung thông báo (định dạng chữ, màu sắc, highlight)</label>
+            <div class="rte-toolbar">
+              <button class="rte-btn" type="button" data-cmd="bold" title="In đậm"><strong>B</strong></button>
+              <button class="rte-btn" type="button" data-cmd="italic" title="In nghiêng"><em>I</em></button>
+              <button class="rte-btn" type="button" data-cmd="underline" title="Gạch chân"><u>U</u></button>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+                Màu chữ
+                <input type="color" id="rteForeColor" value="#1F2421" style="width:26px;height:24px;border:0;padding:0;cursor:pointer;" />
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+                Highlight
+                <input type="color" id="rteHiliteColor" value="#FEF08A" style="width:26px;height:24px;border:0;padding:0;cursor:pointer;" />
+              </label>
+            </div>
+            <div class="rte-editor" id="notifEditor" contenteditable="true"></div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <label class="btn btn-outline btn-xs" style="cursor:pointer;">
+              📎 Đính kèm file (tối đa 2MB)
+              <input id="notifFileInput" type="file" hidden />
+            </label>
+            <span id="notifFileStatus" style="font-size:12px;color:var(--on-surface-muted);flex:1;"></span>
+            <button class="btn btn-primary btn-sm" type="submit">🔔 Gửi thông báo</button>
+          </div>
+        </form>
+      ` : ""}
+
+      <div style="display:flex;flex-direction:column;gap:10px;max-height:50vh;overflow-y:auto;">
+        ${list.length ? list.map(n => `
+          <div style="padding:12px 14px;border:1px solid var(--outline);border-radius:14px;background:var(--surface-subtle);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+              <strong style="font-size:14.5px;">${esc(n.title)}</strong>
+              <span class="pill pill-muted" style="font-size:11px;">${n.classId && state.db.classes?.[n.classId] ? esc(state.db.classes[n.classId].name) : "Tất cả"}</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--on-surface-muted);margin-bottom:8px;">
+              Từ: <strong>${esc(n.senderName || n.createdBy)}</strong> · ${new Date(n.createdAt).toLocaleString("vi-VN")}
+            </div>
+            <div style="font-size:13.5px;line-height:1.55;">${n.htmlContent || esc(n.textContent || "")}</div>
+            ${n.fileData ? `
+              <div style="margin-top:8px;">
+                <a class="btn btn-outline btn-xs" href="${n.fileData}" download="${esc(n.fileName || "tep-dinh-kem")}">↓ Tải file: ${esc(n.fileName || "Tệp đính kèm")}</a>
+              </div>
+            ` : ""}
+            ${canSend ? `
+              <div style="margin-top:8px;text-align:right;">
+                <button class="btn btn-danger-outline btn-xs btn-del-notif" data-id="${esc(n.id)}" type="button">Xóa</button>
+              </div>
+            ` : ""}
+          </div>
+        `).join("") : `<p style="text-align:center;color:var(--on-surface-muted);margin:18px 0;">Chưa có thông báo nào.</p>`}
+      </div>
+    `, true);
+
+    document.getElementById("btnCloseModal").onclick = closeModal;
+
+    if (canSend) {
+      let fileData = "";
+      let fileName = "";
+      const editor = document.getElementById("notifEditor");
+      document.querySelectorAll(".rte-btn[data-cmd]").forEach(btn => {
+        btn.onclick = () => {
+          editor.focus();
+          document.execCommand(btn.dataset.cmd, false, null);
+        };
+      });
+      document.getElementById("rteForeColor").onchange = (e) => {
+        editor.focus();
+        document.execCommand("foreColor", false, e.target.value);
+      };
+      document.getElementById("rteHiliteColor").onchange = (e) => {
+        editor.focus();
+        document.execCommand("hiliteColor", false, e.target.value);
+      };
+      document.getElementById("notifFileInput").onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        if (f.size > 2.2 * 1024 * 1024) {
+          showToast("File vượt quá 2MB.", "warning");
+          return;
+        }
+        const r = new FileReader();
+        r.onload = () => {
+          fileData = r.result;
+          fileName = f.name;
+          document.getElementById("notifFileStatus").textContent = f.name;
+        };
+        r.readAsDataURL(f);
+      };
+
+      document.getElementById("notifSendForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const id = uid("ntf");
+        const payload = {
+          id,
+          title: document.getElementById("notifTitle").value.trim(),
+          classId: document.getElementById("notifClassId").value,
+          htmlContent: editor.innerHTML.trim(),
+          textContent: editor.innerText.trim(),
+          fileData,
+          fileName,
+          senderName: state.auth?.fullName || state.auth?.username || "Giáo viên",
+          createdAt: Date.now(),
+          createdBy: state.auth?.username || "admin"
+        };
+        try {
+          await DB.saveLmsItem("notifications", id, payload);
+          if (!state.db.lms.notifications) state.db.lms.notifications = {};
+          state.db.lms.notifications[id] = payload;
+          DB.writeCache(state.db);
+          playNotificationBell();
+          showToast("Đã gửi thông báo đến học sinh!", "success");
+          openNotificationsModal();
+        } catch (err) {
+          showToast("Lỗi gửi thông báo: " + err.message, "error");
+        }
+      };
+
+      document.querySelectorAll(".btn-del-notif").forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.dataset.id;
+          try {
+            await DB.deleteLmsItem("notifications", id);
+            delete state.db.lms.notifications[id];
+            DB.writeCache(state.db);
+            openNotificationsModal();
+          } catch (err) {
+            showToast("Lỗi xóa thông báo: " + err.message, "error");
+          }
+        };
+      });
+    }
+  }
+
   function init() {
     initAntiDevTools();
     applyTheme();
@@ -3328,8 +3680,13 @@
       getSessionsForClass,
       getAttendanceMap,
       ensureSelectedClass,
-      getSessionPin
+      getSessionPin,
+      getRotatingSessionPin,
+      verifySessionQrPin
     };
+
+    const btnBell = document.getElementById("btnNotifBell");
+    if (btnBell) btnBell.onclick = openNotificationsModal;
 
     document.getElementById("btnOpenLogin").onclick = openLoginModal;
     document.getElementById("btnLogout").onclick = () => logout(true);
