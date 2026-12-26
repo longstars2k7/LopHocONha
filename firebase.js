@@ -76,13 +76,27 @@
 
   async function loadAll() {
     const data = await fbRequest("", "GET");
+    const lmsRaw = (data && data.lms) || {};
     const normalized = {
       classes: (data && data.classes) || {},
       students: (data && data.students) || {},
       sessions: (data && data.sessions) || {},
       attendance: (data && data.attendance) || {},
       staff_accounts: (data && data.staff_accounts) || {},
-      admin_meta: (data && data.admin_meta) || {}
+      student_accounts: (data && data.student_accounts) || {},
+      admin_meta: (data && data.admin_meta) || {},
+      lms: {
+        lectures: lmsRaw.lectures || {},
+        tests: lmsRaw.tests || {},
+        exams: lmsRaw.exams || {},
+        tasks: lmsRaw.tasks || {},
+        virtual_classes: lmsRaw.virtual_classes || {},
+        schedules: lmsRaw.schedules || {},
+        materials: lmsRaw.materials || {},
+        curriculum: lmsRaw.curriculum || {},
+        meetings: lmsRaw.meetings || {},
+        submissions: lmsRaw.submissions || {}
+      }
     };
     writeCache(normalized);
     return normalized;
@@ -121,6 +135,14 @@
       fbRequest(`staff_accounts/${username}`, "PUT", account),
     deleteStaffAccount: (username) =>
       fbRequest(`staff_accounts/${username}`, "DELETE"),
+    saveStudentAccount: (username, account) =>
+      fbRequest(`student_accounts/${username}`, "PUT", account),
+    deleteStudentAccount: (username) =>
+      fbRequest(`student_accounts/${username}`, "DELETE"),
+    saveLmsItem: (collection, itemId, item) =>
+      fbRequest(`lms/${collection}/${itemId}`, "PUT", item),
+    deleteLmsItem: (collection, itemId) =>
+      fbRequest(`lms/${collection}/${itemId}`, "DELETE"),
     saveAdminMeta: (meta) =>
       fbRequest(`admin_meta`, "PUT", meta)
   };

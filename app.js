@@ -7,10 +7,11 @@
   const RAIL_KEY = "diemdanh_rail_v1";
 
   const state = {
-    view: "reports", // classes | students | sessions | reports | accounts
+    view: "overview", // overview | schedule | tasks | lectures | virtual_class | tests | exams | gradebook | online_hub | materials | curriculum | meetings | student_qr | classes | students | sessions | reports | accounts
+    accountTab: "students", // students | staff
     theme: localStorage.getItem(THEME_KEY) || "light",
     railCollapsed: localStorage.getItem(RAIL_KEY) === "1",
-    auth: null, // null (viewer) | { username, fullName, role: 'admin'|'staff' }
+    auth: null, // null | { username, fullName, role: 'admin'|'staff'|'student', ... }
     selectedClassId: "",
     selectedSessionId: "",
     studentSearch: "",
@@ -33,7 +34,20 @@
       sessions: {},
       attendance: {},
       staff_accounts: {},
-      admin_meta: {}
+      student_accounts: {},
+      admin_meta: {},
+      lms: {
+        lectures: {},
+        tests: {},
+        exams: {},
+        tasks: {},
+        virtual_classes: {},
+        schedules: {},
+        materials: {},
+        curriculum: {},
+        meetings: {},
+        submissions: {}
+      }
     }
   };
 
@@ -170,11 +184,19 @@
   }
 
   function isAdmin() {
-    return state.auth && state.auth.role === "admin";
+    return Boolean(state.auth && state.auth.role === "admin");
+  }
+
+  function isStudent() {
+    return Boolean(state.auth && state.auth.role === "student");
+  }
+
+  function isTeacherOrAdmin() {
+    return Boolean(state.auth && (state.auth.role === "admin" || state.auth.role === "staff"));
   }
 
   function canManageStaff() {
-    return isLoggedIn();
+    return isTeacherOrAdmin();
   }
 
   function isLoggedIn() {
@@ -222,7 +244,7 @@
       const data = await DB.loadAll();
       const nextSig = JSON.stringify(data);
       state.db = data;
-      // Validate active staff session if still active
+      // Validate active staff or student session if still active
       if (state.auth && state.auth.role === "staff") {
         const acc = state.db.staff_accounts[state.auth.username];
         if (!acc || acc.active === false) {
@@ -230,6 +252,16 @@
           showToast("Tài khoản phụ trách đã bị khóa hoặc xóa.", "error");
         } else {
           state.auth.canManageStaff = Boolean(acc.canManageStaff);
+        }
+      } else if (state.auth && state.auth.role === "student") {
+        const stuAcc = state.db.student_accounts[state.auth.username];
+        if (!stuAcc || stuAcc.active === false) {
+          logout(false);
+          showToast("Tài khoản học sinh đã bị khóa hoặc xóa.", "error");
+        } else {
+          state.auth.classId = stuAcc.classId || "";
+          state.auth.studentCode = stuAcc.studentCode || "";
+          state.auth.fullName = stuAcc.fullName || stuAcc.username;
         }
       }
       setSyncStatus("online", "Đã đồng bộ");
@@ -252,9 +284,7 @@
         const parsed = JSON.parse(raw);
         if (parsed && parsed.username && parsed.role) {
           state.auth = parsed;
-          if (state.view === "reports") {
-            state.view = "sessions";
-          }
+          state.view = "overview";
         }
       }
     } catch {
@@ -274,10 +304,10 @@
   function logout(notify = true) {
     stopQrScanner();
     saveSession(null);
-    state.view = "reports";
+    state.view = "overview";
     updateChrome();
     render();
-    if (notify) showToast("Đã đăng xuất. Đang ở chế độ chỉ xem.", "success");
+    if (notify) showToast("Đã đăng xuất khỏi hệ thống.", "success");
   }
 
   async function handleLoginSubmit(usernameRaw, passwordRaw) {
@@ -296,7 +326,7 @@
         return "Mật khẩu Admin không chính xác.";
       }
       saveSession({ username: ADMIN_USER, fullName: "Quản trị viên (Admin)", role: "admin" });
-      state.view = "classes";
+      state.view = "overview";
       closeModal();
       updateChrome();
       render();
@@ -305,28 +335,54 @@
     }
 
     const staff = state.db.staff_accounts && state.db.staff_accounts[username];
-    if (!staff) {
-      return "Tài khoản không tồn tại.";
-    }
-    if (staff.active === false) {
-      return "Tài khoản phụ trách này đang bị khóa.";
-    }
-    if (staff.passwordHash !== passHash) {
-      return "Mật khẩu không chính xác.";
+    if (staff) {
+      if (staff.active === false) {
+        return "Tài khoản phụ trách này đang bị khóa.";
+      }
+      if (staff.passwordHash !== passHash) {
+        return "Mật khẩu không chính xác.";
+      }
+      saveSession({
+        username: staff.username,
+        fullName: staff.fullName || staff.username,
+        role: "staff",
+        canManageStaff: Boolean(staff.canManageStaff)
+      });
+      state.view = "overview";
+      closeModal();
+      updateChrome();
+      render();
+      showToast(`Xin chào ${staff.fullName || staff.username}!`, "success");
+      return null;
     }
 
-    saveSession({
-      username: staff.username,
-      fullName: staff.fullName || staff.username,
-      role: "staff",
-      canManageStaff: Boolean(staff.canManageStaff)
-    });
-    state.view = "sessions";
-    closeModal();
-    updateChrome();
-    render();
-    showToast(`Xin chào ${staff.fullName || staff.username}!`, "success");
-    return null;
+    const stuAcc = state.db.student_accounts && state.db.student_accounts[username];
+    if (stuAcc) {
+      if (stuAcc.active === false) {
+        return "Tài khoản học sinh này đang bị khóa.";
+      }
+      if (stuAcc.passwordHash !== passHash) {
+        return "Mật khẩu không chính xác.";
+      }
+      saveSession({
+        username: stuAcc.username,
+        fullName: stuAcc.fullName || stuAcc.username,
+        role: "student",
+        classId: stuAcc.classId || "",
+        studentCode: stuAcc.studentCode || ""
+      });
+      if (stuAcc.classId) {
+        state.selectedClassId = stuAcc.classId;
+      }
+      state.view = "overview";
+      closeModal();
+      updateChrome();
+      render();
+      showToast(`Xin chào học sinh ${stuAcc.fullName || stuAcc.username}!`, "success");
+      return null;
+    }
+
+    return "Tài khoản không tồn tại.";
   }
 
   // =========================================================
@@ -345,20 +401,29 @@
   function updateChrome() {
     const logged = isLoggedIn();
     const admin = isAdmin();
-    const manageStaff = canManageStaff();
+    const staffOrAdmin = isTeacherOrAdmin();
+    const student = isStudent();
 
-    document.querySelectorAll(".auth-only-nav").forEach(el => {
-      el.style.display = logged ? "" : "none";
-    });
-    document.querySelectorAll(".admin-only-nav").forEach(el => {
-      el.style.display = admin ? "" : "none";
-    });
-    document.querySelectorAll(".staff-manage-nav").forEach(el => {
-      el.style.display = manageStaff ? "" : "none";
-    });
+    document.body.classList.toggle("logged-out", !logged);
 
-    if (!logged && state.view !== "reports") state.view = "reports";
-    if (!manageStaff && state.view === "accounts") state.view = "reports";
+    document.querySelectorAll(".staff-only-nav").forEach(el => {
+      el.style.display = staffOrAdmin ? "" : "none";
+    });
+    document.querySelectorAll(".student-only-nav").forEach(el => {
+      el.style.display = student ? "" : "none";
+    });
+    const navBottom = document.getElementById("navBottom");
+    if (navBottom) {
+      navBottom.style.display = logged ? "" : "none";
+    }
+
+    const staffOnlyViews = ["classes", "students", "sessions", "reports", "accounts"];
+    if (logged && student && staffOnlyViews.includes(state.view)) {
+      state.view = "overview";
+    }
+    if (logged && staffOrAdmin && state.view === "student_qr") {
+      state.view = "sessions";
+    }
 
     document.querySelectorAll("[data-nav]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.nav === state.view);
@@ -371,15 +436,19 @@
     const userChipAvatar = document.getElementById("userChipAvatar");
 
     if (logged) {
-      roleBadge.textContent = admin ? "Quản trị viên (Admin)" : "Phụ trách điểm danh";
+      roleBadge.textContent = admin
+        ? "Quản trị viên (Admin)"
+        : student
+        ? "Học sinh"
+        : "Giáo viên / Phụ trách";
       userChip.style.display = "inline-flex";
       btnOpenLogin.style.display = "none";
       userChipName.textContent = state.auth.fullName || state.auth.username;
       userChipAvatar.textContent = (state.auth.fullName || state.auth.username || "U").charAt(0).toUpperCase();
     } else {
-      roleBadge.textContent = "Chỉ xem (Không cần đăng nhập)";
+      roleBadge.textContent = "Yêu cầu đăng nhập";
       userChip.style.display = "none";
-      btnOpenLogin.style.display = "inline-flex";
+      btnOpenLogin.style.display = "none";
     }
   }
 
@@ -387,12 +456,13 @@
     if (viewName !== state.view) {
       stopQrScanner();
     }
-    if (!isLoggedIn() && viewName !== "reports") {
-      openLoginModal();
+    if (!isLoggedIn()) {
+      render();
       return;
     }
-    if (!canManageStaff() && viewName === "accounts") {
-      showToast("Bạn không có quyền quản lý tài khoản.", "error");
+    const staffOnlyViews = ["classes", "students", "sessions", "reports", "accounts"];
+    if (isStudent() && staffOnlyViews.includes(viewName)) {
+      showToast("Chức năng này chỉ dành cho Giáo viên / Admin.", "warning");
       return;
     }
     state.view = viewName;
@@ -423,39 +493,50 @@
   }
 
   function openLoginModal() {
-    openModal(`
-      <div class="modal-head">
-        <h3 class="modal-title">Đăng nhập hệ thống</h3>
-        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+    render();
+  }
+
+  function renderLoginGate() {
+    return `
+      <div class="login-gate-wrap">
+        <div class="login-gate-card">
+          <div class="login-gate-badge">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          </div>
+          <h1 style="margin:0 0 6px;font-size:24px;font-weight:800;">Đăng nhập Lớp Học Ở Nhà</h1>
+          <p style="margin:0 0 18px;font-size:13.5px;color:var(--on-surface-muted);">
+            Hệ thống yêu cầu đăng nhập cho <strong>Học sinh</strong>, <strong>Giáo viên / Phụ trách</strong> và <strong>Admin</strong> để sử dụng các tính năng học tập và điểm danh QR.
+          </p>
+          <div id="loginGateError" class="form-error" style="display:none;"></div>
+          <form id="loginGateForm">
+            <div class="form-group">
+              <label class="form-label" for="loginGateUsername">Tên đăng nhập</label>
+              <input class="input-control" id="loginGateUsername" type="text" placeholder="Nhập tên đăng nhập..." autocomplete="username" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="loginGatePassword">Mật khẩu</label>
+              <input class="input-control" id="loginGatePassword" type="password" placeholder="Nhập mật khẩu..." autocomplete="current-password" required />
+            </div>
+            <button class="btn btn-primary" type="submit" style="width:100%;height:46px;font-size:15px;margin-top:6px;">
+              Đăng nhập hệ thống
+            </button>
+          </form>
+        </div>
       </div>
-      <p style="margin:0 0 14px;font-size:13px;color:var(--on-surface-muted);">
-        Dành cho <strong>Admin</strong> và <strong>Phụ trách</strong> đi quét QR điểm danh. Người xem báo cáo không cần đăng nhập.
-      </p>
-      <div id="loginError" class="form-error" style="display:none;"></div>
-      <form id="loginForm">
-        <div class="form-group">
-          <label class="form-label" for="loginUsername">Tên đăng nhập</label>
-          <input class="input-control" id="loginUsername" type="text" placeholder="Ví dụ: admin hoặc phutrach01" autocomplete="username" required />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="loginPassword">Mật khẩu</label>
-          <input class="input-control" id="loginPassword" type="password" placeholder="Nhập mật khẩu" autocomplete="current-password" required />
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-outline" id="btnCancelLogin" type="button">Hủy</button>
-          <button class="btn btn-primary" type="submit">Đăng nhập</button>
-        </div>
-      </form>
-    `);
-    document.getElementById("btnCloseModal").onclick = closeModal;
-    document.getElementById("btnCancelLogin").onclick = closeModal;
-    document.getElementById("loginUsername").focus();
-    document.getElementById("loginForm").onsubmit = async (e) => {
+    `;
+  }
+
+  function bindLoginGate() {
+    const form = document.getElementById("loginGateForm");
+    if (!form) return;
+    const userInp = document.getElementById("loginGateUsername");
+    if (userInp) userInp.focus();
+    form.onsubmit = async (e) => {
       e.preventDefault();
-      const errEl = document.getElementById("loginError");
+      const errEl = document.getElementById("loginGateError");
       const err = await handleLoginSubmit(
-        document.getElementById("loginUsername").value,
-        document.getElementById("loginPassword").value
+        document.getElementById("loginGateUsername").value,
+        document.getElementById("loginGatePassword").value
       );
       if (err) {
         errEl.textContent = err;
@@ -1619,9 +1700,10 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Phiên điểm danh</h1>
-          <p class="page-subtitle">Phụ trách / Admin quét mã QR cố định của học sinh để điểm danh (Học sinh không tự quét).</p>
+          <p class="page-subtitle">Phụ trách / Admin quét mã QR học sinh hoặc chiếu mã QR phiên để học sinh tự quét điểm danh.</p>
         </div>
         <div class="page-actions">
+          ${cls && activeSession ? `<button class="btn btn-outline" id="btnShowSessionQr" type="button">Chiếu QR cho HS tự quét</button>` : ""}
           ${cls ? `<button class="btn btn-primary" id="btnOpenNewSession" type="button">+ Mở phiên mới</button>` : ""}
         </div>
       </div>
@@ -1855,6 +1937,9 @@
 
     const btnNew = document.getElementById("btnOpenNewSession") || document.getElementById("btnEmptyOpenSession");
     if (btnNew) btnNew.onclick = () => openSessionModal(cls.id);
+
+    const btnShowQr = document.getElementById("btnShowSessionQr");
+    if (btnShowQr && activeSession) btnShowQr.onclick = () => openSessionQrModal(cls, activeSession);
 
     const btnToggleList = document.getElementById("btnToggleSessionList");
     if (btnToggleList) {
@@ -2265,8 +2350,55 @@
     };
   }
 
+  function getSessionPin(ses) {
+    if (ses.pin) return ses.pin;
+    const raw = String(ses.id || "SES").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    return (raw.slice(-6) || "QR1234").padStart(6, "X");
+  }
+
+  function openSessionQrModal(cls, ses) {
+    const pin = getSessionPin(ses);
+    const qrPayload = `SESSION_QR|${cls.id}|${ses.id}|${pin}`;
+    openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">Mã QR Phiên điểm danh (Học sinh tự quét)</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <div style="text-align:center;padding:8px 0;">
+        <div style="font-size:15px;font-weight:700;margin-bottom:4px;">${esc(cls.name)} · ${esc(ses.title)}</div>
+        <div style="font-size:13px;color:var(--on-surface-muted);margin-bottom:14px;">
+          ${formatDateVN(ses.date)} · ${esc(ses.shift || "Sáng")} ·
+          <strong style="color:${ses.status === "open" ? "var(--emerald)" : "var(--wrong)"};">
+            ${ses.status === "open" ? "Đang mở cho HS tự quét" : "Phiên đã chốt"}
+          </strong>
+        </div>
+        <div class="session-qr-box" id="sessionQrContainer"></div>
+        <div style="margin-top:14px;font-size:13px;color:var(--on-surface-muted);">
+          Hoặc học sinh nhập mã phiên:
+          <strong class="mono" style="font-size:18px;color:var(--primary);letter-spacing:2px;margin-left:6px;">${esc(pin)}</strong>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btnDoneModal" type="button">Xong</button>
+      </div>
+    `);
+    document.getElementById("btnCloseModal").onclick = closeModal;
+    document.getElementById("btnDoneModal").onclick = closeModal;
+    const box = document.getElementById("sessionQrContainer");
+    if (box && window.QRCode) {
+      new window.QRCode(box, {
+        text: qrPayload,
+        width: 240,
+        height: 240,
+        colorDark: "#0F172A",
+        colorLight: "#FFFFFF",
+        correctLevel: window.QRCode.CorrectLevel.M
+      });
+    }
+  }
+
   // =========================================================
-  // VIEW 4: BÁO CÁO ĐIỂM DANH (PUBLIC + AUTH)
+  // VIEW 4: BÁO CÁO ĐIỂM DANH (CHỈ GIÁO VIÊN / ADMIN)
   // =========================================================
   function renderReportsView() {
     const cls = ensureSelectedClass();
@@ -2284,7 +2416,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Báo cáo điểm danh</h1>
-          <p class="page-subtitle">Cập nhật trực tiếp theo thời gian thực. Người xem không cần đăng nhập vẫn theo dõi được trạng thái có mặt / đi muộn / vắng.</p>
+          <p class="page-subtitle">Theo dõi tổng hợp trạng thái có mặt / đi muộn / vắng của học sinh theo từng buổi (yêu cầu đăng nhập Giáo viên / Admin).</p>
         </div>
         <div class="page-actions">
           ${cls && students.length ? `<button class="btn btn-primary" id="btnExportExcel" type="button">↓ Xuất Excel</button>` : ""}
@@ -2522,95 +2654,219 @@
 
   function renderAccountsView() {
     const staffList = Object.values(state.db.staff_accounts || {}).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const studentList = Object.values(state.db.student_accounts || {}).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const classesMap = state.db.classes || {};
     const showActionCol = canManageStaff();
+    const isStuTab = state.accountTab !== "staff";
+
     return `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Tài khoản phụ trách</h1>
-          <p class="page-subtitle">${isAdmin() ? "Admin tạo tài khoản, mật khẩu và phân quyền cho các phụ trách." : "Bạn được cấp quyền tạo tài khoản phụ trách mới, sửa/xóa tài khoản của mình và các tài khoản bạn đã tạo."}</p>
+          <h1 class="page-title">Quản lý tài khoản</h1>
+          <p class="page-subtitle">Admin và Phụ trách được phép tạo tài khoản Học sinh. ${isAdmin() ? "Admin quản lý toàn bộ tài khoản Phụ trách và Học sinh." : ""}</p>
         </div>
         <div class="page-actions">
           ${isAdmin() ? `<button class="btn btn-outline" id="btnFirebaseSettings" type="button">Cấu hình</button>` : ""}
           ${isAdmin() ? `<button class="btn btn-outline" id="btnChangeAdminPass" type="button">Đổi mật khẩu Admin</button>` : ""}
-          <button class="btn btn-primary" id="btnCreateStaff" type="button">+ Tạo tài khoản phụ trách</button>
+          <button class="btn btn-primary" id="btnCreateStudentAcc" type="button">+ Tạo tài khoản học sinh</button>
+          ${isAdmin() || state.auth?.canManageStaff ? `<button class="btn btn-outline" id="btnCreateStaff" type="button">+ Tạo tài khoản phụ trách</button>` : ""}
         </div>
       </div>
 
-      <section class="card">
-        <div class="card-header-row">
-          <div class="card-title-group">
-            <h2 class="card-title">Danh sách tài khoản phụ trách</h2>
-            <span class="pill pill-green">${staffList.length}</span>
-          </div>
-        </div>
+      <div class="tab-bar">
+        <button class="tab-btn ${isStuTab ? "active" : ""}" id="tabStudentAccounts" type="button">
+          Tài khoản Học sinh (${studentList.length})
+        </button>
+        <button class="tab-btn ${!isStuTab ? "active" : ""}" id="tabStaffAccounts" type="button">
+          Tài khoản Phụ trách (${staffList.length})
+        </button>
+      </div>
 
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>STT</th>
-                <th>TÊN ĐĂNG NHẬP</th>
-                <th>HỌ VÀ TÊN</th>
-                <th>QUYỀN TẠO PHỤ TRÁCH</th>
-                <th>TRẠNG THÁI</th>
-                ${showActionCol ? `<th>THAO TÁC</th>` : ""}
-              </tr>
-            </thead>
-            <tbody>
-              ${staffList.length ? staffList.map((acc, idx) => {
-                const canTouch = canManageAccountItem(acc);
-                return `
+      ${isStuTab ? `
+        <section class="card">
+          <div class="card-header-row">
+            <div class="card-title-group">
+              <h2 class="card-title">Danh sách tài khoản học sinh</h2>
+              <span class="pill pill-blue">${studentList.length}</span>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
                 <tr>
-                  <td>${idx + 1}</td>
-                  <td class="mono"><strong>${esc(acc.username)}</strong></td>
-                  <td>${esc(acc.fullName || acc.username)}</td>
-                  <td>
-                    <span class="pill ${acc.canManageStaff ? "pill-role" : "pill-muted"}">
-                      ${acc.canManageStaff ? "Được phép" : "Không"}
-                    </span>
-                  </td>
-                  <td>
-                    <span class="pill ${acc.active !== false ? "pill-green" : "pill-red"}">
-                      ${acc.active !== false ? "Đang hoạt động" : "Đang khóa"}
-                    </span>
-                  </td>
-                  ${showActionCol ? `
+                  <th>STT</th>
+                  <th>TÊN ĐĂNG NHẬP</th>
+                  <th>HỌ VÀ TÊN</th>
+                  <th>LỚP HỌC</th>
+                  <th>MÃ HS</th>
+                  <th>TRẠNG THÁI</th>
+                  <th>THAO TÁC</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${studentList.length ? studentList.map((acc, idx) => {
+                  const clsName = acc.classId && classesMap[acc.classId] ? classesMap[acc.classId].name : "Chưa gán lớp";
+                  return `
+                  <tr>
+                    <td>${idx + 1}</td>
+                    <td class="mono"><strong>${esc(acc.username)}</strong></td>
+                    <td>${esc(acc.fullName || acc.username)}</td>
+                    <td><span class="pill pill-teal">${esc(clsName)}</span></td>
+                    <td class="mono">${esc(acc.studentCode || "—")}</td>
                     <td>
-                      ${canTouch ? `
-                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                          <button class="btn btn-outline btn-xs btn-reset-staff-pass" data-user="${esc(acc.username)}" type="button">Sửa / Mật khẩu</button>
-                          ${isAdmin() ? `
-                            <button class="btn btn-outline btn-xs btn-toggle-staff" data-user="${esc(acc.username)}" type="button">
-                              ${acc.active !== false ? "Khóa" : "Mở khóa"}
-                            </button>
-                          ` : ""}
-                          <button class="btn btn-danger-outline btn-xs btn-del-staff" data-user="${esc(acc.username)}" type="button">Xóa</button>
-                        </div>
-                      ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Chỉ xem</span>`}
+                      <span class="pill ${acc.active !== false ? "pill-green" : "pill-red"}">
+                        ${acc.active !== false ? "Đang hoạt động" : "Đang khóa"}
+                      </span>
                     </td>
-                  ` : ""}
-                </tr>
-              `;
-              }).join("") : `
+                    <td>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button class="btn btn-outline btn-xs btn-edit-stu-acc" data-user="${esc(acc.username)}" type="button">Sửa / Mật khẩu</button>
+                        <button class="btn btn-outline btn-xs btn-toggle-stu-acc" data-user="${esc(acc.username)}" type="button">
+                          ${acc.active !== false ? "Khóa" : "Mở khóa"}
+                        </button>
+                        <button class="btn btn-danger-outline btn-xs btn-del-stu-acc" data-user="${esc(acc.username)}" type="button">Xóa</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+                }).join("") : `
+                  <tr>
+                    <td colspan="7" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                      Chưa có tài khoản học sinh nào. Bấm <strong>+ Tạo tài khoản học sinh</strong> để cấp tài khoản cho học sinh đăng nhập.
+                    </td>
+                  </tr>
+                `}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ` : `
+        <section class="card">
+          <div class="card-header-row">
+            <div class="card-title-group">
+              <h2 class="card-title">Danh sách tài khoản phụ trách</h2>
+              <span class="pill pill-green">${staffList.length}</span>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
                 <tr>
-                  <td colspan="${showActionCol ? 6 : 5}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
-                    Chưa có tài khoản phụ trách nào. Bấm <strong>+ Tạo tài khoản phụ trách</strong> để cấp tài khoản mới.
-                  </td>
+                  <th>STT</th>
+                  <th>TÊN ĐĂNG NHẬP</th>
+                  <th>HỌ VÀ TÊN</th>
+                  <th>QUYỀN TẠO PHỤ TRÁCH</th>
+                  <th>TRẠNG THÁI</th>
+                  ${showActionCol ? `<th>THAO TÁC</th>` : ""}
                 </tr>
-              `}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody>
+                ${staffList.length ? staffList.map((acc, idx) => {
+                  const canTouch = canManageAccountItem(acc);
+                  return `
+                  <tr>
+                    <td>${idx + 1}</td>
+                    <td class="mono"><strong>${esc(acc.username)}</strong></td>
+                    <td>${esc(acc.fullName || acc.username)}</td>
+                    <td>
+                      <span class="pill ${acc.canManageStaff ? "pill-role" : "pill-muted"}">
+                        ${acc.canManageStaff ? "Được phép" : "Không"}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="pill ${acc.active !== false ? "pill-green" : "pill-red"}">
+                        ${acc.active !== false ? "Đang hoạt động" : "Đang khóa"}
+                      </span>
+                    </td>
+                    ${showActionCol ? `
+                      <td>
+                        ${canTouch ? `
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button class="btn btn-outline btn-xs btn-reset-staff-pass" data-user="${esc(acc.username)}" type="button">Sửa / Mật khẩu</button>
+                            ${isAdmin() ? `
+                              <button class="btn btn-outline btn-xs btn-toggle-staff" data-user="${esc(acc.username)}" type="button">
+                                ${acc.active !== false ? "Khóa" : "Mở khóa"}
+                              </button>
+                            ` : ""}
+                            <button class="btn btn-danger-outline btn-xs btn-del-staff" data-user="${esc(acc.username)}" type="button">Xóa</button>
+                          </div>
+                        ` : `<span style="font-size:12px;color:var(--on-surface-muted);">Chỉ xem</span>`}
+                      </td>
+                    ` : ""}
+                  </tr>
+                `;
+                }).join("") : `
+                  <tr>
+                    <td colspan="${showActionCol ? 6 : 5}" style="text-align:center;padding:28px;color:var(--on-surface-muted);">
+                      Chưa có tài khoản phụ trách nào. Bấm <strong>+ Tạo tài khoản phụ trách</strong> để cấp tài khoản mới.
+                    </td>
+                  </tr>
+                `}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `}
     `;
   }
 
   function bindAccountsView() {
-    document.getElementById("btnCreateStaff").onclick = () => openStaffModal();
+    const tabStu = document.getElementById("tabStudentAccounts");
+    const tabStaff = document.getElementById("tabStaffAccounts");
+    if (tabStu) tabStu.onclick = () => { state.accountTab = "students"; render(); };
+    if (tabStaff) tabStaff.onclick = () => { state.accountTab = "staff"; render(); };
+
+    const btnCreateStu = document.getElementById("btnCreateStudentAcc");
+    if (btnCreateStu) btnCreateStu.onclick = () => openStudentAccountModal();
+    const btnCreateStaff = document.getElementById("btnCreateStaff");
+    if (btnCreateStaff) btnCreateStaff.onclick = () => openStaffModal();
+
     const btnPass = document.getElementById("btnChangeAdminPass");
     if (btnPass) btnPass.onclick = () => openChangeAdminPassModal();
     const btnCfg = document.getElementById("btnFirebaseSettings");
     if (btnCfg) btnCfg.onclick = () => openFirebaseSettingsModal();
+
+    document.querySelectorAll(".btn-edit-stu-acc").forEach(btn => {
+      btn.onclick = () => {
+        const acc = state.db.student_accounts[btn.dataset.user];
+        if (acc) openStudentAccountModal(acc);
+      };
+    });
+
+    document.querySelectorAll(".btn-toggle-stu-acc").forEach(btn => {
+      btn.onclick = async () => {
+        const acc = state.db.student_accounts[btn.dataset.user];
+        if (!acc) return;
+        const updated = { ...acc, active: acc.active === false };
+        try {
+          await DB.saveStudentAccount(acc.username, updated);
+          state.db.student_accounts[acc.username] = updated;
+          DB.writeCache(state.db);
+          showToast(updated.active ? "Đã mở khóa tài khoản học sinh." : "Đã khóa tài khoản học sinh.", "success");
+          render();
+        } catch (err) {
+          showToast("Lỗi cập nhật tài khoản: " + err.message, "error");
+        }
+      };
+    });
+
+    document.querySelectorAll(".btn-del-stu-acc").forEach(btn => {
+      btn.onclick = async () => {
+        const uname = btn.dataset.user;
+        if (!confirm(`Xóa tài khoản học sinh "${uname}"?`)) return;
+        try {
+          await DB.deleteStudentAccount(uname);
+          delete state.db.student_accounts[uname];
+          DB.writeCache(state.db);
+          showToast("Đã xóa tài khoản học sinh.", "success");
+          render();
+        } catch (err) {
+          showToast("Lỗi xóa tài khoản: " + err.message, "error");
+        }
+      };
+    });
 
     document.querySelectorAll(".btn-reset-staff-pass").forEach(btn => {
       btn.onclick = () => {
@@ -2651,6 +2907,93 @@
         }
       };
     });
+  }
+
+  function openStudentAccountModal(existing = null) {
+    const classes = getClassesList();
+    openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">${existing ? `Sửa tài khoản HS: ${esc(existing.username)}` : "Tạo tài khoản học sinh"}</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <div id="stuAccFormErr" class="form-error" style="display:none;"></div>
+      <form id="stuAccForm">
+        <div class="form-group">
+          <label class="form-label" for="stuAccUsername">Tên đăng nhập *</label>
+          <input class="input-control" id="stuAccUsername" type="text" value="${esc(existing?.username || "")}" ${existing ? "disabled" : ""} placeholder="Ví dụ: hs01 hoặc nguyenvana" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stuAccFullName">Họ và tên học sinh *</label>
+          <input class="input-control" id="stuAccFullName" type="text" value="${esc(existing?.fullName || "")}" placeholder="Ví dụ: Nguyễn Văn A" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="stuAccClass">Lớp học</label>
+            <select class="select-control" id="stuAccClass">
+              <option value="">-- Chọn lớp --</option>
+              ${classes.map(c => `<option value="${esc(c.id)}" ${existing?.classId === c.id ? "selected" : ""}>${esc(c.name)} (${esc(c.code)})</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="stuAccCode">Mã học sinh (nếu có)</label>
+            <input class="input-control" id="stuAccCode" type="text" value="${esc(existing?.studentCode || "")}" placeholder="Ví dụ: HSNA001" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="stuAccPass">${existing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu *"}</label>
+          <input class="input-control" id="stuAccPass" type="text" placeholder="Nhập mật khẩu (tối thiểu 4 ký tự)" ${existing ? "" : "required"} minlength="4" />
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" id="btnCancelModal" type="button">Hủy</button>
+          <button class="btn btn-primary" type="submit">${existing ? "Cập nhật" : "Tạo tài khoản"}</button>
+        </div>
+      </form>
+    `);
+    document.getElementById("btnCloseModal").onclick = closeModal;
+    document.getElementById("btnCancelModal").onclick = closeModal;
+    document.getElementById("stuAccForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("stuAccFormErr");
+      const username = existing ? existing.username : sanitizeUsername(document.getElementById("stuAccUsername").value);
+      const fullName = document.getElementById("stuAccFullName").value.trim();
+      const classId = document.getElementById("stuAccClass").value;
+      const studentCode = document.getElementById("stuAccCode").value.trim().toUpperCase();
+      const pass = document.getElementById("stuAccPass").value;
+      if (!username || username === ADMIN_USER || state.db.staff_accounts[username]) {
+        errEl.textContent = "Tên đăng nhập không hợp lệ hoặc đã trùng với tài khoản quản lý.";
+        errEl.style.display = "block";
+        return;
+      }
+      if (!existing && state.db.student_accounts[username]) {
+        errEl.textContent = "Tên đăng nhập học sinh này đã tồn tại.";
+        errEl.style.display = "block";
+        return;
+      }
+      const passwordHash = pass ? await DB.hashPassword(pass) : existing.passwordHash;
+      const payload = {
+        username,
+        fullName,
+        classId,
+        studentCode,
+        passwordHash,
+        role: "student",
+        active: existing ? existing.active !== false : true,
+        createdAt: existing?.createdAt || Date.now(),
+        createdBy: existing?.createdBy || (state.auth?.username || ADMIN_USER)
+      };
+      try {
+        await DB.saveStudentAccount(username, payload);
+        state.db.student_accounts[username] = payload;
+        DB.writeCache(state.db);
+        closeModal();
+        state.accountTab = "students";
+        showToast(existing ? "Đã cập nhật tài khoản học sinh." : `Đã tạo tài khoản học sinh "${username}".`, "success");
+        render();
+      } catch (err) {
+        errEl.textContent = "Lỗi lưu Firebase: " + err.message;
+        errEl.style.display = "block";
+      }
+    };
   }
 
   function openStaffModal(existing = null) {
@@ -2809,21 +3152,34 @@
     const prevWinY = window.scrollY;
     const prevTableScrolls = Array.from(main.querySelectorAll(".table-wrap")).map(el => el.scrollLeft);
 
-    if (state.view === "classes" && isLoggedIn()) {
+    if (!isLoggedIn()) {
+      main.innerHTML = renderLoginGate();
+      bindLoginGate();
+      return;
+    }
+
+    if (window.LmsModule && window.LmsModule.handlesView(state.view)) {
+      main.innerHTML = window.LmsModule.render(state.view);
+      window.LmsModule.bind(state.view);
+    } else if (state.view === "classes" && isTeacherOrAdmin()) {
       main.innerHTML = renderClassesView();
       bindClassesView();
-    } else if (state.view === "students" && isLoggedIn()) {
+    } else if (state.view === "students" && isTeacherOrAdmin()) {
       main.innerHTML = renderStudentsView();
       bindStudentsView();
-    } else if (state.view === "sessions" && isLoggedIn()) {
+    } else if (state.view === "sessions" && isTeacherOrAdmin()) {
       main.innerHTML = renderSessionsView();
       bindSessionsView();
+    } else if (state.view === "reports" && isTeacherOrAdmin()) {
+      main.innerHTML = renderReportsView();
+      bindReportsView();
     } else if (state.view === "accounts" && canManageStaff()) {
       main.innerHTML = renderAccountsView();
       bindAccountsView();
-    } else {
-      main.innerHTML = renderReportsView();
-      bindReportsView();
+    } else if (window.LmsModule) {
+      state.view = "overview";
+      main.innerHTML = window.LmsModule.render("overview");
+      window.LmsModule.bind("overview");
     }
 
     const newTables = main.querySelectorAll(".table-wrap");
@@ -2893,6 +3249,43 @@
     document.querySelectorAll("[data-nav]").forEach(btn => {
       btn.onclick = () => setView(btn.dataset.nav);
     });
+
+    const toggleGroup = (btnId, groupId) => {
+      const btn = document.getElementById(btnId);
+      const grp = document.getElementById(groupId);
+      if (btn && grp) {
+        btn.onclick = () => {
+          const collapsed = grp.classList.toggle("is-collapsed");
+          btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        };
+      }
+    };
+    toggleGroup("btnToggleLearning", "navGroupLearning");
+    toggleGroup("btnToggleTesting", "navGroupTesting");
+
+    window.AppCtx = {
+      state,
+      DB,
+      esc,
+      uid,
+      formatTime,
+      formatDateVN,
+      showToast,
+      playBeep,
+      openModal,
+      closeModal,
+      render,
+      setView,
+      isStudent,
+      isTeacherOrAdmin,
+      isAdmin,
+      getClassesList,
+      getStudentsForClass,
+      getSessionsForClass,
+      getAttendanceMap,
+      ensureSelectedClass,
+      getSessionPin
+    };
 
     document.getElementById("btnOpenLogin").onclick = openLoginModal;
     document.getElementById("btnLogout").onclick = () => logout(true);
