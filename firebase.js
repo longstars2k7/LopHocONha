@@ -97,7 +97,8 @@
         meetings: lmsRaw.meetings || {},
         submissions: lmsRaw.submissions || {},
         gradebook_manual: lmsRaw.gradebook_manual || {},
-        notifications: lmsRaw.notifications || {}
+        notifications: lmsRaw.notifications || {},
+        study_progress: lmsRaw.study_progress || {}
       }
     };
     writeCache(normalized);

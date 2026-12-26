@@ -50,7 +50,8 @@
         meetings: {},
         submissions: {},
         gradebook_manual: {},
-        notifications: {}
+        notifications: {},
+        study_progress: {}
       }
     }
   };

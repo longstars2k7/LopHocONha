@@ -265,12 +265,16 @@
     { id: 4, shift: "SÁNG", label: "Tiết 4", time: "09:40 - 10:25" },
     { id: 5, shift: "SÁNG", label: "Tiết 5", time: "10:30 - 11:15" },
     { id: 6, shift: "SÁNG", label: "Tiết 6", time: "11:20 - 12:05" },
-    { id: 7, shift: "CHIỀU", label: "Tiết 7", time: "13:30 - 14:15" },
-    { id: 8, shift: "CHIỀU", label: "Tiết 8", time: "14:20 - 15:05" },
-    { id: 9, shift: "CHIỀU", label: "Tiết 9", time: "15:20 - 16:05" },
-    { id: 10, shift: "CHIỀU", label: "Tiết 10", time: "16:10 - 16:55" },
-    { id: 11, shift: "TỐI", label: "Tiết 11", time: "19:00 - 19:45" },
-    { id: 12, shift: "TỐI", label: "Tiết 12", time: "19:50 - 20:35" }
+    { id: 7, shift: "CHIỀU", label: "Tiết 7", time: "13:00 - 13:45" },
+    { id: 8, shift: "CHIỀU", label: "Tiết 8", time: "13:50 - 14:35" },
+    { id: 9, shift: "CHIỀU", label: "Tiết 9", time: "14:40 - 15:25" },
+    { id: 10, shift: "CHIỀU", label: "Tiết 10", time: "15:40 - 16:25" },
+    { id: 11, shift: "CHIỀU", label: "Tiết 11", time: "16:30 - 17:15" },
+    { id: 12, shift: "CHIỀU", label: "Tiết 12", time: "17:20 - 18:05" },
+    { id: 13, shift: "TỐI", label: "Tiết 13", time: "18:30 - 19:15" },
+    { id: 14, shift: "TỐI", label: "Tiết 14", time: "19:20 - 20:05" },
+    { id: 15, shift: "TỐI", label: "Tiết 15", time: "20:10 - 20:55" },
+    { id: 16, shift: "TỐI", label: "Tiết 16", time: "21:00 - 21:45" }
   ];
 
   function getWeekDates(offsetWeeks = 0) {
@@ -374,7 +378,7 @@
               <tbody>
                 ${PERIODS.map((p, pIdx) => {
                   const showShift = pIdx === 0 || PERIODS[pIdx - 1].shift !== p.shift;
-                  const shiftSpan = p.shift === "SÁNG" ? 6 : p.shift === "CHIỀU" ? 4 : 2;
+                  const shiftSpan = p.shift === "SÁNG" ? 6 : p.shift === "CHIỀU" ? 6 : 4;
                   return `
                     <tr>
                       ${showShift ? `<td class="tkb-shift-cell" rowspan="${shiftSpan}">${p.shift}</td>` : ""}
@@ -503,8 +507,8 @@
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="tkbSubject">Môn học *</label>
-            <input class="input-control" id="tkbSubject" type="text" required placeholder="VD: Tin học, Tiếng Anh..." />
+            <label class="form-label" for="tkbSubject">Môn học (mặc định theo Lớp)</label>
+            <input class="input-control" id="tkbSubject" type="text" placeholder="Để trống sẽ lấy tên Lớp..." />
           </div>
         </div>
         <div class="form-grid-2">
@@ -558,7 +562,8 @@
       const matId = matIdSel.value;
       const col = matType === "virtual_class" ? "virtual_classes" : matType;
       const matObj = matId ? getLmsMap(col)[matId] : null;
-      const subject = document.getElementById("tkbSubject").value.trim();
+      const clsIdVal = document.getElementById("tkbClassId").value;
+      const subject = document.getElementById("tkbSubject").value.trim() || classNameOf(clsIdVal);
 
       const payload = {
         id,
@@ -647,8 +652,45 @@
   }
 
   // =========================================================
-  // 3. TỰ HỌC (THAY CHO BÀI GIẢNG - CẤU TRÚC CHUYÊN ĐỀ NHƯ HÌNH 5)
+  // 3. TỰ HỌC (5 DẠNG BÀI HỌC, TIẾN ĐỘ & THỜI GIAN HỌC, KHÔNG TUA KHI NHÚNG)
   // =========================================================
+  const LESSON_TYPE_LABELS = {
+    video: "Bài học dạng Video",
+    text: "Bài học dạng Text",
+    embed: "Bài học dạng Nhúng (Không tua)",
+    exercise: "Bài tập",
+    document: "Tài liệu"
+  };
+
+  function getStudyProgress(lectureId) {
+    const c = ctx();
+    const uname = c.state.auth?.username || "guest";
+    const map = getLmsMap("study_progress");
+    return map[`${lectureId}_${uname}`] || { progressPct: 0, secondsSpent: 0, maxWatchedSec: 0 };
+  }
+
+  async function saveStudyProgress(lectureId, progressPct, secondsSpent, maxWatchedSec = 0) {
+    const c = ctx();
+    const uname = c.state.auth?.username || "guest";
+    const key = `${lectureId}_${uname}`;
+    const payload = {
+      id: key,
+      lectureId,
+      username: uname,
+      fullName: c.state.auth?.fullName || uname,
+      progressPct: Math.min(100, Math.round(progressPct)),
+      secondsSpent: Math.round(secondsSpent),
+      maxWatchedSec: Math.round(maxWatchedSec),
+      updatedAt: Date.now()
+    };
+    try {
+      await c.DB.saveLmsItem("study_progress", key, payload);
+      if (!c.state.db.lms.study_progress) c.state.db.lms.study_progress = {};
+      c.state.db.lms.study_progress[key] = payload;
+      c.DB.writeCache(c.state.db);
+    } catch {}
+  }
+
   function renderLecturesView() {
     const c = ctx();
     const esc = c.esc;
@@ -659,7 +701,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Tự học</h1>
-          <p class="page-subtitle">Bài giảng theo chuyên đề (Video, Text, Nhúng/SCORM, Bài tập, Tài liệu &amp; Câu hỏi tương tác theo giây).</p>
+          <p class="page-subtitle">5 dạng bài học (Video, Text, Nhúng không tua, Bài tập, Tài liệu) kèm theo dõi tiến độ &amp; thời gian học.</p>
         </div>
         <div class="page-actions">
           ${canEdit ? `<button class="btn btn-primary" id="btnAddLecture" type="button">+ Tạo bài tự học</button>` : ""}
@@ -669,19 +711,28 @@
       ${items.length ? `
         <div class="lms-grid">
           ${items.map(item => {
-            const topicCount = (item.topics || []).length;
-            const qCount = (item.videoQuestions || []).length + (item.topics || []).reduce((acc, t) => acc + (t.items || []).reduce((a2, sub) => a2 + (sub.videoQuestions || []).length, 0), 0);
+            const qCount = (item.videoQuestions || []).length;
+            const kindLabel = LESSON_TYPE_LABELS[item.lectureType] || "Bài tự học";
+            const prog = getStudyProgress(item.id);
             return `
               <article class="lms-card" style="--card-accent:var(--primary);">
                 <div class="lms-card-head">
                   <h3 class="lms-card-title">${esc(item.title)}</h3>
-                  <span class="pill pill-orange">${esc(item.subject || "Tự học")}</span>
+                  <span class="pill pill-orange">${esc(kindLabel)}</span>
                 </div>
                 <div class="lms-card-meta">
-                  <span>Lớp: <strong>${esc(classNameOf(item.classId))}</strong></span>
-                  ${topicCount ? `<span>Chuyên đề: <strong>${topicCount}</strong></span>` : ""}
+                  <span>Lớp / Môn: <strong>${esc(item.subject || classNameOf(item.classId))}</strong></span>
                   ${qCount ? `<span>Câu hỏi video: <strong>${qCount}</strong></span>` : ""}
                 </div>
+                ${c.isStudent() ? `
+                  <div style="margin-top:4px;">
+                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+                      <span>Tiến độ: <strong>${prog.progressPct}%</strong></span>
+                      <span>Thời gian học: <strong>${formatSecToMMSS(prog.secondsSpent)}</strong></span>
+                    </div>
+                    <div class="progress-track"><div class="progress-fill" style="width:${prog.progressPct}%;"></div></div>
+                  </div>
+                ` : ""}
                 ${item.description ? `<p style="margin:0;font-size:13px;color:var(--on-surface-muted);">${esc(item.description)}</p>` : ""}
                 <div class="lms-card-actions">
                   <button class="btn btn-primary btn-xs btn-open-lecture" data-id="${esc(item.id)}" type="button">Vào tự học</button>
@@ -807,8 +858,6 @@
     const c = ctx();
     const esc = c.esc;
     const classes = c.getClassesList();
-    const topics = [{ id: c.uid("tp"), title: "Chuyên đề 1", items: [] }];
-    let activeTopicIdx = 0;
     const videoQuestions = [];
 
     c.openModal(`
@@ -817,100 +866,73 @@
         <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
       </div>
       <form id="lectureBuilderForm">
-        <div class="tuhoc-split">
-          <!-- Left: Topic Tree -->
-          <div class="tuhoc-tree">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <strong style="font-size:13px;">Chuyên đề bài học</strong>
-              <button class="btn btn-primary btn-xs" id="btnAddTopic" type="button">+</button>
+        <div class="form-group">
+          <label class="form-label" for="lecTitle">Tên bài giảng *</label>
+          <input class="input-control" id="lecTitle" type="text" required placeholder="VD: UNIT 12: HE SHOULD SEE A DOCTOR" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="lecClassId">Lớp học (Môn học)</label>
+            <select class="select-control" id="lecClassId">
+              <option value="">Tất cả lớp</option>
+              ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="lecSubject">Môn học (tùy chọn)</label>
+            <input class="input-control" id="lecSubject" type="text" placeholder="Để trống sẽ lấy tên Lớp..." />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="lecType">Nội dung chính (Chọn 1 trong 5 dạng) *</label>
+            <select class="select-control" id="lecType" required>
+              <option value="video">1. Bài học dạng Video (YouTube / MP4)</option>
+              <option value="text">2. Bài học dạng Text (Văn bản)</option>
+              <option value="embed">3. Bài học dạng Nhúng (Không cho tua video)</option>
+              <option value="exercise">4. Bài tập</option>
+              <option value="document">5. Tài liệu</option>
+            </select>
+          </div>
+          <div class="form-group" id="lecUrlGroup">
+            <label class="form-label" for="lecUrl">Link Video / Link Nhúng / Link Tài liệu</label>
+            <input class="input-control" id="lecUrl" type="url" placeholder="https://www.youtube.com/watch?v=... hoặc https://..." />
+          </div>
+        </div>
+
+        <div class="form-group" id="lecFileGroup">
+          <label class="form-label" for="lecFileInput">Hoặc tải tệp đính kèm (Video MP4, PDF, DOCX, PPTX — tối đa 3MB)</label>
+          <input class="input-control" id="lecFileInput" type="file" accept=".pdf,.mp4,.webm,.png,.jpg,.jpeg,.doc,.docx,.ppt,.pptx" />
+          <div id="lecFileStatus" style="font-size:11.5px;color:var(--on-surface-muted);margin-top:4px;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="lecContent">Nội dung văn bản / Yêu cầu bài tập</label>
+          <textarea class="input-control" id="lecContent" rows="4" placeholder="Nhập nội dung bài học dạng text, hướng dẫn bài tập..."></textarea>
+        </div>
+
+        <div style="border:1px solid var(--outline);border-radius:12px;padding:10px;background:var(--surface-subtle);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:13px;">Chèn câu hỏi tại phút:giây thứ n của video</strong>
+            <span class="pill pill-orange" id="vqCountBadge">0 câu</span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group" style="margin-bottom:6px;">
+              <input class="input-control mono" id="vqTime" type="text" placeholder="Mốc thời gian (VD: 01:30)" style="height:36px;" />
             </div>
-            <div id="topicsTreeContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
-            <div style="border-top:1px dashed var(--outline);padding-top:8px;">
-              <div style="font-size:11.5px;font-weight:700;margin-bottom:6px;color:var(--on-surface-muted);">Thêm nội dung vào chuyên đề đang chọn:</div>
-              <div style="display:flex;flex-direction:column;gap:4px;">
-                <button class="btn btn-outline btn-xs btn-add-subitem" data-kind="video" type="button">+ Bài học dạng video</button>
-                <button class="btn btn-outline btn-xs btn-add-subitem" data-kind="text" type="button">+ Bài học dạng text</button>
-                <button class="btn btn-outline btn-xs btn-add-subitem" data-kind="scorm" type="button">+ Bài học dạng nhúng/SCORM</button>
-                <button class="btn btn-outline btn-xs btn-add-subitem" data-kind="exercise" type="button">+ Bài tập</button>
-                <button class="btn btn-outline btn-xs btn-add-subitem" data-kind="document" type="button">+ Tài liệu</button>
-              </div>
+            <div class="form-group" style="margin-bottom:6px;">
+              <select class="select-control" id="vqType" style="height:36px;">
+                <option value="mcq">Trắc nghiệm nhiều phương án</option>
+                <option value="tf">Trắc nghiệm Đúng / Sai</option>
+                <option value="short">Trả lời ngắn</option>
+                <option value="essay">Tự luận</option>
+              </select>
             </div>
           </div>
-
-          <!-- Right: Main Info & Content -->
-          <div>
-            <div class="form-group">
-              <label class="form-label" for="lecTitle">Tên bài giảng *</label>
-              <input class="input-control" id="lecTitle" type="text" required placeholder="VD: UNIT 12: HE SHOULD SEE A DOCTOR" />
-            </div>
-            <div class="form-grid-2">
-              <div class="form-group">
-                <label class="form-label" for="lecClassId">Lớp học</label>
-                <select class="select-control" id="lecClassId">
-                  <option value="">Tất cả lớp</option>
-                  ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
-                </select>
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="lecSubject">Môn học *</label>
-                <input class="input-control" id="lecSubject" type="text" required placeholder="VD: Tiếng Anh, Tin học..." />
-              </div>
-            </div>
-
-            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;">
-              <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="lecSeq" /> <span>Học theo thứ tự</span></label>
-              <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="lecMuteComments" /> <span>Tắt bình luận</span></label>
-              <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="lecFreeStudy" checked /> <span>Bài giảng học tự do</span></label>
-            </div>
-
-            <div class="form-grid-2">
-              <div class="form-group">
-                <label class="form-label" for="lecType">Nội dung chính</label>
-                <select class="select-control" id="lecType">
-                  <option value="embed">Video YouTube / Link nhúng</option>
-                  <option value="text">Bài học dạng Text</option>
-                  <option value="file">Tải File (MP4, PDF, Tài liệu)</option>
-                </select>
-              </div>
-              <div class="form-group" id="lecEmbedGroup">
-                <label class="form-label" for="lecUrl">Link YouTube / Nhúng</label>
-                <input class="input-control" id="lecUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." />
-              </div>
-              <div class="form-group" id="lecFileGroup" style="display:none;">
-                <label class="form-label" for="lecFileInput">Chọn File (tối đa 3MB)</label>
-                <input class="input-control" id="lecFileInput" type="file" accept=".pdf,.mp4,.webm,.png,.jpg,.jpeg,.doc,.docx,.ppt,.pptx" />
-                <div id="lecFileStatus" style="font-size:11.5px;color:var(--on-surface-muted);"></div>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="lecContent">Mô tả &amp; Nội dung bài giảng</label>
-              <textarea class="input-control" id="lecContent" rows="3" placeholder="Nhập mô tả hoặc nội dung text bài giảng..."></textarea>
-            </div>
-
-            <div style="border:1px solid var(--outline);border-radius:12px;padding:10px;background:var(--surface-subtle);">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                <strong style="font-size:13px;">Chèn câu hỏi tại phút:giây thứ n của video</strong>
-                <span class="pill pill-orange" id="vqCountBadge">0 câu</span>
-              </div>
-              <div class="form-grid-2">
-                <div class="form-group" style="margin-bottom:6px;">
-                  <input class="input-control mono" id="vqTime" type="text" placeholder="Mốc thời gian (VD: 01:30)" style="height:36px;" />
-                </div>
-                <div class="form-group" style="margin-bottom:6px;">
-                  <select class="select-control" id="vqType" style="height:36px;">
-                    <option value="mcq">Trắc nghiệm nhiều phương án</option>
-                    <option value="tf">Trắc nghiệm Đúng / Sai</option>
-                    <option value="short">Trả lời ngắn</option>
-                    <option value="essay">Tự luận</option>
-                  </select>
-                </div>
-              </div>
-              <div id="vqVisualFields"></div>
-              <button class="btn btn-outline btn-xs" id="btnAddVideoQuestion" type="button" style="margin-top:8px;">+ Chèn câu hỏi</button>
-              <div id="vqListPreview" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;"></div>
-            </div>
-          </div>
+          <div id="vqVisualFields"></div>
+          <button class="btn btn-outline btn-xs" id="btnAddVideoQuestion" type="button" style="margin-top:8px;">+ Chèn câu hỏi</button>
+          <div id="vqListPreview" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;"></div>
         </div>
 
         <div class="modal-footer">
@@ -924,86 +946,10 @@
     let uploadedFileName = "";
     let uploadedFileType = "";
 
-    const renderTopicsTree = () => {
-      const box = document.getElementById("topicsTreeContainer");
-      box.innerHTML = topics.map((tp, idx) => `
-        <div class="tuhoc-topic-card ${idx === activeTopicIdx ? "active" : ""}" data-tidx="${idx}">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
-            <strong style="font-size:13px;">${esc(tp.title)}</strong>
-            <div style="display:flex;gap:4px;">
-              <button class="btn btn-outline btn-xs btn-rename-tp" data-tidx="${idx}" type="button" title="Đổi tên" style="padding:2px 6px;">✎</button>
-              ${topics.length > 1 ? `<button class="btn btn-danger-outline btn-xs btn-del-tp" data-tidx="${idx}" type="button" title="Xóa" style="padding:2px 6px;">×</button>` : ""}
-            </div>
-          </div>
-          ${tp.items.length ? `
-            <div style="margin-top:6px;display:flex;flex-direction:column;gap:3px;padding-left:8px;border-left:2px solid var(--outline);">
-              ${tp.items.map((sub, si) => `
-                <div style="font-size:12px;display:flex;justify-content:space-between;gap:4px;">
-                  <span>• [${esc(sub.kind)}] ${esc(sub.title)}</span>
-                  <button class="btn-rm-sub" data-tidx="${idx}" data-sidx="${si}" type="button" style="color:var(--wrong);font-weight:700;">×</button>
-                </div>
-              `).join("")}
-            </div>
-          ` : `<div style="font-size:11.5px;color:var(--on-surface-muted);margin-top:4px;">Chưa có mục con</div>`}
-        </div>
-      `).join("");
-
-      box.querySelectorAll(".tuhoc-topic-card").forEach(el => {
-        el.onclick = (e) => {
-          if (e.target.closest("button")) return;
-          activeTopicIdx = Number(el.dataset.tidx);
-          renderTopicsTree();
-        };
-      });
-      box.querySelectorAll(".btn-rename-tp").forEach(b => {
-        b.onclick = () => {
-          const i = Number(b.dataset.tidx);
-          const next = prompt("Tên chuyên đề:", topics[i].title);
-          if (next && next.trim()) {
-            topics[i].title = next.trim();
-            renderTopicsTree();
-          }
-        };
-      });
-      box.querySelectorAll(".btn-del-tp").forEach(b => {
-        b.onclick = () => {
-          topics.splice(Number(b.dataset.tidx), 1);
-          activeTopicIdx = Math.max(0, activeTopicIdx - 1);
-          renderTopicsTree();
-        };
-      });
-      box.querySelectorAll(".btn-rm-sub").forEach(b => {
-        b.onclick = () => {
-          topics[Number(b.dataset.tidx)].items.splice(Number(b.dataset.sidx), 1);
-          renderTopicsTree();
-        };
-      });
-    };
-    renderTopicsTree();
-
-    document.getElementById("btnAddTopic").onclick = () => {
-      topics.push({ id: c.uid("tp"), title: `Chuyên đề ${topics.length + 1}`, items: [] });
-      activeTopicIdx = topics.length - 1;
-      renderTopicsTree();
-    };
-
-    document.querySelectorAll(".btn-add-subitem").forEach(btn => {
-      btn.onclick = () => {
-        const kind = btn.dataset.kind;
-        const title = prompt(`Nhập tên mục (${kind}):`);
-        if (!title || !title.trim()) return;
-        const urlOrContent = prompt("Nhập link video / tài liệu hoặc nội dung ngắn (có thể bỏ trống):") || "";
-        topics[activeTopicIdx].items.push({ id: c.uid("sub"), kind, title: title.trim(), content: urlOrContent.trim() });
-        renderTopicsTree();
-      };
-    });
-
     const typeSel = document.getElementById("lecType");
-    const embedGrp = document.getElementById("lecEmbedGroup");
-    const fileGrp = document.getElementById("lecFileGroup");
+    const urlGrp = document.getElementById("lecUrlGroup");
     typeSel.onchange = () => {
-      embedGrp.style.display = typeSel.value === "embed" ? "" : "none";
-      fileGrp.style.display = typeSel.value === "file" ? "" : "none";
+      urlGrp.style.display = typeSel.value === "text" ? "none" : "";
     };
 
     document.getElementById("lecFileInput").onchange = (e) => {
@@ -1063,15 +1009,13 @@
     document.getElementById("lectureBuilderForm").onsubmit = async (e) => {
       e.preventDefault();
       const id = c.uid("lec");
+      const clsIdVal = document.getElementById("lecClassId").value;
+      const subj = document.getElementById("lecSubject").value.trim() || classNameOf(clsIdVal);
       const payload = {
         id,
         title: document.getElementById("lecTitle").value.trim(),
-        classId: document.getElementById("lecClassId").value,
-        subject: document.getElementById("lecSubject").value.trim(),
-        sequential: document.getElementById("lecSeq").checked,
-        muteComments: document.getElementById("lecMuteComments").checked,
-        freeStudy: document.getElementById("lecFreeStudy").checked,
-        topics,
+        classId: clsIdVal,
+        subject: subj,
         lectureType: typeSel.value,
         url: document.getElementById("lecUrl").value.trim(),
         fileData: uploadedFileData,
@@ -1111,56 +1055,54 @@
     const esc = c.esc;
     cleanupVideoPlayer();
 
-    const ytId = item.lectureType === "embed" ? extractYoutubeId(item.url) : "";
-    const isVideoFile = item.lectureType === "file" && item.fileData && item.fileType.startsWith("video/");
+    const isNoSeekEmbed = item.lectureType === "embed";
+    const ytId = (item.lectureType === "embed" || item.lectureType === "video") ? extractYoutubeId(item.url) : "";
+    const isVideoFile = item.fileData && item.fileType && item.fileType.startsWith("video/");
     const vqs = item.videoQuestions || [];
+    const savedProg = getStudyProgress(item.id);
+    let secondsSpent = savedProg.secondsSpent || 0;
+    let maxWatchedSec = savedProg.maxWatchedSec || 0;
+    let progressPct = savedProg.progressPct || 0;
+    let studyTimer = null;
 
     let mediaHtml = "";
     if (ytId) {
       mediaHtml = `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;background:#000;margin-bottom:14px;">
         <div id="ytPlayerMount" style="position:absolute;inset:0;width:100%;height:100%;"></div>
       </div>`;
-    } else if (item.lectureType === "embed" && item.url) {
+    } else if (isVideoFile) {
+      mediaHtml = `<video id="html5LectureVideo" ${isNoSeekEmbed ? "controlsList=\"nodownload noplaybackrate\"" : ""} controls style="width:100%;max-height:420px;border-radius:14px;background:#000;margin-bottom:14px;" src="${item.fileData}"></video>`;
+    } else if (item.url) {
       mediaHtml = `<div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden;border:1px solid var(--outline);margin-bottom:14px;">
         <iframe src="${esc(item.url)}" style="position:absolute;inset:0;width:100%;height:100%;border:0;" allowfullscreen></iframe>
       </div>`;
-    } else if (isVideoFile) {
-      mediaHtml = `<video id="html5LectureVideo" controls style="width:100%;max-height:420px;border-radius:14px;background:#000;margin-bottom:14px;" src="${item.fileData}"></video>`;
-    } else if (item.lectureType === "file" && item.fileData) {
-      mediaHtml = `<div style="margin-bottom:14px;padding:12px;border:1px solid var(--outline);border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-        <span>Tệp bài giảng: <strong>${esc(item.fileName || "Tài liệu")}</strong></span>
-        <a class="btn btn-primary btn-xs" href="${item.fileData}" download="${esc(item.fileName || "baigiang")}">Tải xuống / Xem</a>
+    }
+    if (item.fileData && !isVideoFile) {
+      mediaHtml += `<div style="margin-bottom:14px;padding:12px;border:1px solid var(--outline);border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span>Tệp đính kèm: <strong>${esc(item.fileName || "Tài liệu")}</strong></span>
+        <a class="btn btn-primary btn-xs" href="${item.fileData}" download="${esc(item.fileName || "tailieu")}">Tải xuống / Xem</a>
       </div>`;
     }
 
-    const topicsHtml = (item.topics || []).length ? `
-      <div style="margin-bottom:14px;">
-        <h4 style="margin:0 0 8px;font-size:14px;font-weight:800;">Nội dung theo chuyên đề</h4>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          ${item.topics.map(tp => `
-            <div style="padding:10px 12px;border:1px solid var(--outline);border-radius:10px;background:var(--surface-subtle);">
-              <strong>${esc(tp.title)}</strong>
-              ${(tp.items || []).map(sub => `
-                <div style="margin-top:4px;font-size:13px;padding-left:10px;">
-                  • <span class="pill pill-muted" style="font-size:10.5px;">${esc(sub.kind)}</span> <strong>${esc(sub.title)}</strong>
-                  ${sub.content ? (/^https?:\/\//i.test(sub.content) ? `<a href="${esc(sub.content)}" target="_blank" rel="noopener noreferrer" style="margin-left:6px;color:var(--primary);">Mở liên kết</a>` : `<div style="color:var(--on-surface-muted);font-size:12.5px;">${esc(sub.content)}</div>`) : ""}
-                </div>
-              `).join("")}
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    ` : "";
-
     c.openModal(`
       <div class="modal-head">
-        <h3 class="modal-title">${esc(item.title)}</h3>
+        <div>
+          <h3 class="modal-title">${esc(item.title)}</h3>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:12px;">
+            <span class="pill pill-orange">${esc(LESSON_TYPE_LABELS[item.lectureType] || "Tự học")}</span>
+            <span>Thời gian học: <strong class="mono" id="studyTimeLabel">${formatSecToMMSS(secondsSpent)}</strong></span>
+            <span>Tiến độ: <strong id="studyPctLabel">${progressPct}%</strong></span>
+          </div>
+        </div>
         <button class="btn btn-outline btn-xs" id="btnCloseLectureModal" type="button">Đóng</button>
       </div>
+      ${isNoSeekEmbed ? `<div class="info-banner" style="margin-bottom:12px;">Bài học dạng Nhúng: Chế độ <strong>không cho phép tua video</strong> đang bật.</div>` : ""}
       ${mediaHtml}
       <div id="videoQuestionPopup" style="display:none;padding:14px;border:2px solid var(--primary);border-radius:14px;background:var(--info-bg);margin-bottom:14px;"></div>
-      ${topicsHtml}
       ${item.content ? `<div style="white-space:pre-wrap;font-size:14px;line-height:1.6;padding:12px;background:var(--surface-subtle);border-radius:12px;border:1px solid var(--outline);margin-bottom:14px;">${esc(item.content)}</div>` : ""}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <button class="btn btn-primary btn-xs" id="btnMarkStudyDone" type="button">Đánh dấu hoàn thành (100%)</button>
+      </div>
       ${vqs.length ? `
         <div>
           <h4 style="margin:0 0 8px;font-size:14px;font-weight:800;">Câu hỏi tương tác trong video (${vqs.length})</h4>
@@ -1176,11 +1118,38 @@
       ` : ""}
     `, true);
 
-    const closeAll = () => {
+    const updateProgressUI = () => {
+      const tEl = document.getElementById("studyTimeLabel");
+      const pEl = document.getElementById("studyPctLabel");
+      if (tEl) tEl.textContent = formatSecToMMSS(secondsSpent);
+      if (pEl) pEl.textContent = `${progressPct}%`;
+    };
+
+    studyTimer = setInterval(() => {
+      secondsSpent++;
+      if (!ytId && !isVideoFile && progressPct < 100) {
+        progressPct = Math.min(100, Math.max(progressPct, Math.round((secondsSpent / 60) * 100)));
+      }
+      updateProgressUI();
+      if (secondsSpent % 10 === 0) {
+        saveStudyProgress(item.id, progressPct, secondsSpent, maxWatchedSec);
+      }
+    }, 1000);
+
+    const closeAll = async () => {
+      if (studyTimer) clearInterval(studyTimer);
       cleanupVideoPlayer();
+      await saveStudyProgress(item.id, progressPct, secondsSpent, maxWatchedSec);
       c.closeModal();
+      c.render();
     };
     document.getElementById("btnCloseLectureModal").onclick = closeAll;
+    document.getElementById("btnMarkStudyDone").onclick = async () => {
+      progressPct = 100;
+      updateProgressUI();
+      await saveStudyProgress(item.id, 100, secondsSpent, maxWatchedSec);
+      c.showToast("Đã ghi nhận hoàn thành 100% bài học!", "success");
+    };
 
     const triggeredIds = new Set();
     const showQuestionOverlay = (vq, resumeFn) => {
@@ -1245,8 +1214,17 @@
     });
 
     const html5Vid = document.getElementById("html5LectureVideo");
-    if (html5Vid && vqs.length) {
+    if (html5Vid) {
       html5Vid.ontimeupdate = () => {
+        if (isNoSeekEmbed && html5Vid.currentTime > maxWatchedSec + 2) {
+          html5Vid.currentTime = maxWatchedSec;
+          return;
+        }
+        if (html5Vid.currentTime > maxWatchedSec) maxWatchedSec = html5Vid.currentTime;
+        if (html5Vid.duration > 0) {
+          progressPct = Math.max(progressPct, Math.min(100, Math.round((maxWatchedSec / html5Vid.duration) * 100)));
+          updateProgressUI();
+        }
         const cur = Math.floor(html5Vid.currentTime);
         const match = vqs.find(q => !triggeredIds.has(q.id) && cur >= q.timestampSec && cur <= q.timestampSec + 2);
         if (match) {
@@ -1262,12 +1240,23 @@
         if (!window.YT || !window.YT.Player) return;
         ytPlayerInstance = new window.YT.Player("ytPlayerMount", {
           videoId: ytId,
+          playerVars: isNoSeekEmbed ? { controls: 0, disablekb: 1, rel: 0 } : { rel: 0 },
           events: {
             onReady: () => {
-              if (!vqs.length) return;
               ytPollTimer = setInterval(() => {
                 if (!ytPlayerInstance || !ytPlayerInstance.getCurrentTime) return;
-                const cur = Math.floor(ytPlayerInstance.getCurrentTime());
+                const curExact = ytPlayerInstance.getCurrentTime();
+                if (isNoSeekEmbed && curExact > maxWatchedSec + 2.5) {
+                  ytPlayerInstance.seekTo(maxWatchedSec, true);
+                  return;
+                }
+                if (curExact > maxWatchedSec) maxWatchedSec = curExact;
+                const dur = ytPlayerInstance.getDuration ? ytPlayerInstance.getDuration() : 0;
+                if (dur > 0) {
+                  progressPct = Math.max(progressPct, Math.min(100, Math.round((maxWatchedSec / dur) * 100)));
+                  updateProgressUI();
+                }
+                const cur = Math.floor(curExact);
                 const match = vqs.find(q => !triggeredIds.has(q.id) && cur >= q.timestampSec && cur <= q.timestampSec + 2);
                 if (match) {
                   triggeredIds.add(match.id);
@@ -1314,7 +1303,7 @@
         <div class="lms-grid">
           ${items.map(item => {
             const isGmeet = item.platform === "google_meet";
-            const roomUrl = isGmeet ? item.url : `https://meet.jit.si/${item.roomName || item.id}`;
+            const roomUrl = isGmeet ? item.url : `https://jitsi.riot.im/${item.roomName || item.id}`;
             return `
               <article class="lms-card" style="--card-accent:var(--primary);">
                 <div class="lms-card-head">
@@ -1354,7 +1343,7 @@
     const room = item.roomName || item.id;
     const isHost = c.isTeacherOrAdmin();
     const displayName = c.state.auth?.fullName || c.state.auth?.username || "HocVien";
-    const domain = "meet.jit.si";
+    const domain = "jitsi.riot.im";
 
     const overlay = document.createElement("div");
     overlay.id = "jitsiFullscreenOverlay";
@@ -1619,6 +1608,7 @@
                   <button class="btn btn-primary btn-xs btn-take-quiz" data-id="${esc(item.id)}" type="button">
                     ${c.isStudent() ? (mySub ? "Làm lại" : "Vào làm bài") : "Xem / Làm thử"}
                   </button>
+                  ${canEdit ? `<button class="btn btn-outline btn-xs btn-manage-quiz" data-id="${esc(item.id)}" type="button">Danh sách đã thi</button>` : ""}
                   ${canEdit ? `<button class="btn btn-danger-outline btn-xs btn-del-quiz" data-id="${esc(item.id)}" type="button">Xóa</button>` : ""}
                 </div>
               </article>
@@ -1646,15 +1636,30 @@
       };
     });
 
+    document.querySelectorAll(".btn-manage-quiz").forEach(btn => {
+      btn.onclick = () => {
+        const item = getLmsMap("tests")[btn.dataset.id];
+        if (item) openTeacherQuizResultsModal(item);
+      };
+    });
+
     document.querySelectorAll(".btn-del-quiz").forEach(btn => {
       btn.onclick = async () => {
-        if (!confirm("Xóa bài kiểm tra này?")) return;
+        if (!confirm("Xóa bài kiểm tra này? Tất cả bài làm và điểm của học sinh liên quan cũng sẽ bị xóa.")) return;
         const id = btn.dataset.id;
         try {
           await c.DB.deleteLmsItem("tests", id);
           delete c.state.db.lms.tests[id];
+          // Delete all submissions belonging to this test
+          const subsMap = c.state.db.lms.submissions || {};
+          for (const subId of Object.keys(subsMap)) {
+            if (subsMap[subId] && subsMap[subId].targetId === id) {
+              await c.DB.deleteLmsItem("submissions", subId);
+              delete c.state.db.lms.submissions[subId];
+            }
+          }
           c.DB.writeCache(c.state.db);
-          c.showToast("Đã xóa thành công.", "success");
+          c.showToast("Đã xóa bài kiểm tra và dữ liệu điểm liên quan.", "success");
           c.render();
         } catch (err) {
           c.showToast("Lỗi xóa: " + err.message, "error");
@@ -1737,15 +1742,15 @@
 
         <div class="form-grid-2">
           <div class="form-group">
-            <label class="form-label" for="qzClassId">Lớp học *</label>
+            <label class="form-label" for="qzClassId">Lớp học (Môn học)</label>
             <select class="select-control" id="qzClassId">
               <option value="">Tất cả lớp</option>
               ${classes.map(cl => `<option value="${esc(cl.id)}">${esc(cl.name)}</option>`).join("")}
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="qzSubject">Môn học *</label>
-            <input class="input-control" id="qzSubject" type="text" required placeholder="VD: Toán, Tin học..." />
+            <label class="form-label" for="qzSubject">Môn học (tùy chọn)</label>
+            <input class="input-control" id="qzSubject" type="text" placeholder="Để trống sẽ lấy tên Lớp..." />
           </div>
         </div>
 
@@ -1761,12 +1766,34 @@
         </div>
 
         <div style="border:1px solid var(--outline);border-radius:12px;padding:10px 12px;background:var(--surface-subtle);margin-bottom:12px;">
-          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Cài đặt chống gian lận (Admin / Phụ trách)</div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:8px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">Cấu hình đề thi &amp; Chống gian lận</div>
+          <div class="form-grid-2" style="margin-bottom:8px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="qzMaxAttempts">Số lượt làm (0 = không giới hạn)</label>
+              <input class="input-control" id="qzMaxAttempts" type="number" min="0" value="0" style="height:36px;" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label" for="qzPassword">Mật khẩu đề thi (nếu có)</label>
+              <input class="input-control" id="qzPassword" type="text" placeholder="Bỏ trống nếu không đặt..." style="height:36px;" />
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;margin-bottom:8px;">
             <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acScreen" /> <span>Chia sẻ màn hình</span></label>
             <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acCam" /> <span>Bật Camera</span></label>
             <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acMic" /> <span>Bật Micro</span></label>
             <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="acTab" checked /> <span>Cảnh báo chuyển tab</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShuffle" /> <span>Đảo câu hỏi &amp; đáp án</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShowScore" checked /> <span>Cho xem điểm ngay</span></label>
+            <label class="checkbox-row" style="margin:0;font-size:12.5px;"><input type="checkbox" id="qzShowAns" checked /> <span>Cho xem đáp án ngay</span></label>
+          </div>
+          <div style="border-top:1px dashed var(--outline);padding-top:8px;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Cấu hình thang điểm câu Đúng / Sai (% điểm câu):</div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;">
+              <label style="font-size:11.5px;">1 ý (%)<input class="input-control" id="tfPct1" type="number" value="10" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">2 ý (%)<input class="input-control" id="tfPct2" type="number" value="25" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">3 ý (%)<input class="input-control" id="tfPct3" type="number" value="50" min="0" max="100" style="height:32px;" /></label>
+              <label style="font-size:11.5px;">4 ý (%)<input class="input-control" id="tfPct4" type="number" value="100" min="0" max="100" style="height:32px;" /></label>
+            </div>
           </div>
         </div>
 
@@ -1941,14 +1968,27 @@
       }
       const id = c.uid("tst");
       const evalKind = document.querySelector('input[name="qzEvalKind"]:checked')?.value || "tx";
+      const clsIdVal = document.getElementById("qzClassId").value;
+      const subjectVal = document.getElementById("qzSubject").value.trim() || classNameOf(clsIdVal);
       const payload = {
         id,
         title: document.getElementById("qzTitle").value.trim(),
         evalKind,
-        classId: document.getElementById("qzClassId").value,
-        subject: document.getElementById("qzSubject").value.trim(),
+        classId: clsIdVal,
+        subject: subjectVal,
         durationMinutes: Number(document.getElementById("qzDuration").value) || 15,
         minSubmitMinutes: Number(document.getElementById("qzMinSubmit").value) || 0,
+        maxAttempts: Number(document.getElementById("qzMaxAttempts").value) || 0,
+        examPassword: document.getElementById("qzPassword").value.trim(),
+        shuffleQuestions: document.getElementById("qzShuffle").checked,
+        showScore: document.getElementById("qzShowScore").checked,
+        showAnswers: document.getElementById("qzShowAns").checked,
+        tfScale: {
+          1: Number(document.getElementById("tfPct1").value) || 10,
+          2: Number(document.getElementById("tfPct2").value) || 25,
+          3: Number(document.getElementById("tfPct3").value) || 50,
+          4: Number(document.getElementById("tfPct4").value) || 100
+        },
         antiCheat: {
           requireScreenShare: document.getElementById("acScreen").checked,
           requireCamera: document.getElementById("acCam").checked,
@@ -1989,6 +2029,24 @@
     const esc = c.esc;
     cleanupExamResources();
 
+    if (c.isStudent()) {
+      const existingSubs = Object.values(getLmsMap("submissions")).filter(
+        s => s.targetId === item.id && s.studentUsername === c.state.auth?.username
+      );
+      if (item.maxAttempts > 0 && existingSubs.length >= item.maxAttempts) {
+        c.showToast(`Bạn đã hết số lượt làm bài (${item.maxAttempts} lượt).`, "warning");
+        return;
+      }
+      if (item.examPassword) {
+        const entered = prompt("Bài kiểm tra có mật khẩu. Vui lòng nhập mật khẩu đề thi:");
+        if (entered === null) return;
+        if (entered.trim() !== item.examPassword) {
+          c.showToast("Mật khẩu đề thi không chính xác.", "error");
+          return;
+        }
+      }
+    }
+
     const ac = item.antiCheat || {};
     let tabSwitches = 0;
 
@@ -2012,8 +2070,13 @@
       }
     }
 
-    const questions = item.questions || [];
+    let questions = [...(item.questions || [])];
+    if (item.shuffleQuestions && questions.length > 1) {
+      questions.sort(() => Math.random() - 0.5);
+    }
+    const startedAt = Date.now();
     let secondsLeft = (item.durationMinutes || 15) * 60;
+    const flaggedSet = new Set();
 
     c.openModal(`
       <div class="modal-head">
@@ -2036,81 +2099,135 @@
         </div>
       ` : ""}
       <form id="quizRunnerForm">
-        ${questions.map((q, qi) => {
-          const qType = q.type || "mcq";
-          let bodyHtml = "";
-          if (qType === "tf" && Array.isArray(q.statements) && q.statements.length) {
-            bodyHtml = q.statements.map((st, si) => `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--outline);border-radius:10px;background:var(--surface);margin-top:6px;">
-                <span><strong>${esc(st.label)})</strong> ${esc(st.text)}</span>
-                <div style="display:flex;gap:10px;">
-                  <label><input type="radio" name="q_${qi}_tf_${si}" value="Đ" /> Đ</label>
-                  <label><input type="radio" name="q_${qi}_tf_${si}" value="S" /> S</label>
+        <div class="exam-runner-split">
+          <div id="examQuestionsPane">
+            ${questions.map((q, qi) => {
+              const qType = q.type || "mcq";
+              let bodyHtml = "";
+              if (qType === "tf" && Array.isArray(q.statements) && q.statements.length) {
+                bodyHtml = q.statements.map((st, si) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--outline);border-radius:10px;background:var(--surface);margin-top:6px;">
+                    <span><strong>${esc(st.label)})</strong> ${esc(st.text)}</span>
+                    <div style="display:flex;gap:10px;">
+                      <label><input type="radio" class="exam-ans-input" data-qi="${qi}" name="q_${qi}_tf_${si}" value="Đ" /> Đ</label>
+                      <label><input type="radio" class="exam-ans-input" data-qi="${qi}" name="q_${qi}_tf_${si}" value="S" /> S</label>
+                    </div>
+                  </div>
+                `).join("");
+              } else if (qType === "mcq" || qType === "tf") {
+                const opts = q.options?.length ? q.options : ["Đúng", "Sai"];
+                bodyHtml = opts.map((opt) => `
+                  <label class="quiz-option">
+                    <input type="radio" class="exam-ans-input" data-qi="${qi}" name="q_${qi}" value="${esc(opt)}" />
+                    <span>${esc(opt)}</span>
+                  </label>
+                `).join("");
+              } else if (qType === "short") {
+                bodyHtml = `<input class="input-control exam-ans-input" data-qi="${qi}" name="q_${qi}" type="text" placeholder="Nhập câu trả lời ngắn..." style="margin-top:8px;" />`;
+              } else {
+                bodyHtml = `<textarea class="input-control exam-ans-input" data-qi="${qi}" name="q_${qi}" rows="3" placeholder="Nhập bài tự luận (giáo viên sẽ chấm)..." style="margin-top:8px;"></textarea>`;
+              }
+              return `
+                <div class="quiz-question-box" id="examQBox_${qi}">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <div style="font-weight:700;">Câu ${qi + 1} <span class="pill pill-muted" style="font-size:10.5px;">${qType.toUpperCase()}</span></div>
+                    <button class="btn btn-outline btn-xs btn-flag-q" data-qi="${qi}" type="button">⚑ Đánh dấu</button>
+                  </div>
+                  <div style="margin-top:4px;font-weight:600;">${esc(q.prompt)}</div>
+                  ${bodyHtml}
                 </div>
-              </div>
-            `).join("");
-          } else if (qType === "mcq" || qType === "tf") {
-            const opts = q.options?.length ? q.options : ["Đúng", "Sai"];
-            bodyHtml = opts.map((opt) => `
-              <label class="quiz-option">
-                <input type="radio" name="q_${qi}" value="${esc(opt)}" />
-                <span>${esc(opt)}</span>
-              </label>
-            `).join("");
-          } else if (qType === "short") {
-            bodyHtml = `<input class="input-control" name="q_${qi}" type="text" placeholder="Nhập câu trả lời ngắn..." style="margin-top:8px;" />`;
-          } else {
-            bodyHtml = `<textarea class="input-control" name="q_${qi}" rows="3" placeholder="Nhập bài tự luận (giáo viên sẽ chấm)..." style="margin-top:8px;"></textarea>`;
-          }
-          return `
-            <div class="quiz-question-box">
-              <div style="font-weight:700;">Câu ${qi + 1} <span class="pill pill-muted" style="font-size:10.5px;">${qType.toUpperCase()}</span>: ${esc(q.prompt)}</div>
-              ${bodyHtml}
+              `;
+            }).join("")}
+          </div>
+
+          <aside class="exam-nav-panel">
+            <strong style="font-size:13px;">Danh sách câu hỏi (${questions.length})</strong>
+            <div class="exam-q-grid">
+              ${questions.map((_, qi) => `<button type="button" class="exam-q-num" id="examQNav_${qi}" data-qi="${qi}">${String(qi + 1).padStart(2, "0")}</button>`).join("")}
             </div>
-          `;
-        }).join("")}
-        <div class="modal-footer">
-          <button class="btn btn-outline" id="btnCancelQuizRunner" type="button">Hủy</button>
-          <button class="btn btn-primary" type="submit">Nộp bài &amp; Chấm điểm</button>
+            <div style="margin-top:12px;font-size:11.5px;color:var(--on-surface-muted);">
+              • Nền vàng: Đã trả lời<br/>• Viền đỏ: Đang đánh dấu
+            </div>
+            <button class="btn btn-primary" type="submit" style="width:100%;margin-top:12px;">Nộp bài</button>
+          </aside>
         </div>
       </form>
     `, true);
 
+    document.querySelectorAll(".exam-q-num").forEach(btn => {
+      btn.onclick = () => {
+        document.getElementById(`examQBox_${btn.dataset.qi}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+    });
+    document.querySelectorAll(".btn-flag-q").forEach(btn => {
+      btn.onclick = () => {
+        const qi = btn.dataset.qi;
+        if (flaggedSet.has(qi)) flaggedSet.delete(qi);
+        else flaggedSet.add(qi);
+        document.getElementById(`examQNav_${qi}`)?.classList.toggle("is-flagged", flaggedSet.has(qi));
+      };
+    });
+    document.querySelectorAll(".exam-ans-input").forEach(inp => {
+      const mark = () => document.getElementById(`examQNav_${inp.dataset.qi}`)?.classList.add("is-answered");
+      inp.addEventListener("change", mark);
+      inp.addEventListener("input", mark);
+    });
+
     const submitQuiz = async () => {
-      let autoCorrect = 0;
-      let autoGradableCount = 0;
+      const tfScale = item.tfScale || { 1: 10, 2: 25, 3: 50, 4: 100 };
+      let earnedPoints = 0;
+      let totalAutoPoints = 0;
+      let autoCorrectCount = 0;
+      let autoTotalCount = 0;
       const answers = [];
+
       questions.forEach((q, qi) => {
         const qType = q.type || "mcq";
         let val = "";
+        let isCorrect = false;
         if (qType === "tf" && Array.isArray(q.statements) && q.statements.length) {
+          autoTotalCount++;
+          totalAutoPoints += 1;
+          let rightSub = 0;
           const subVals = [];
           q.statements.forEach((st, si) => {
             const picked = document.querySelector(`input[name="q_${qi}_tf_${si}"]:checked`)?.value || "";
-            autoGradableCount++;
-            if (picked === st.answer) autoCorrect++;
+            if (picked === st.answer) rightSub++;
             subVals.push(`${st.label}) ${picked || "—"}`);
           });
           val = subVals.join(" | ");
+          const pct = tfScale[rightSub] || 0;
+          earnedPoints += pct / 100;
+          if (rightSub === q.statements.length) {
+            isCorrect = true;
+            autoCorrectCount++;
+          }
         } else if (qType === "mcq" || qType === "tf") {
+          autoTotalCount++;
+          totalAutoPoints += 1;
           val = document.querySelector(`input[name="q_${qi}"]:checked`)?.value || "";
-          autoGradableCount++;
           if (val.trim().toLowerCase() === String(q.correctAnswer || "").trim().toLowerCase()) {
-            autoCorrect++;
+            isCorrect = true;
+            autoCorrectCount++;
+            earnedPoints += 1;
           }
         } else if (qType === "short") {
+          autoTotalCount++;
+          totalAutoPoints += 1;
           val = document.querySelector(`input[name="q_${qi}"]`)?.value || "";
-          autoGradableCount++;
           if (val.trim().toLowerCase() === String(q.correctAnswer || "").trim().toLowerCase()) {
-            autoCorrect++;
+            isCorrect = true;
+            autoCorrectCount++;
+            earnedPoints += 1;
           }
         } else {
           val = document.querySelector(`textarea[name="q_${qi}"]`)?.value || "";
         }
-        answers.push({ prompt: q.prompt, type: qType, answer: val });
+        answers.push({ prompt: q.prompt, type: qType, answer: val, correctAnswer: q.correctAnswer || "", isCorrect });
       });
 
-      const score10 = autoGradableCount ? Math.round((autoCorrect / autoGradableCount) * 100) / 10 : 0;
+      const score10 = totalAutoPoints ? Math.round((earnedPoints / totalAutoPoints) * 100) / 10 : 0;
+      const durationSpentSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       const subId = c.uid("sub");
       const sub = {
         id: subId,
@@ -2122,8 +2239,10 @@
         studentName: c.state.auth?.fullName || c.state.auth?.username || "Học sinh",
         score: score10,
         maxScore: 10,
-        correctCount: autoCorrect,
+        correctCount: autoCorrectCount,
+        autoTotalCount,
         totalQuestions: questions.length,
+        durationSpentSec,
         tabSwitches,
         answers,
         submittedAt: Date.now()
@@ -2134,10 +2253,8 @@
         if (!c.state.db.lms.submissions) c.state.db.lms.submissions = {};
         c.state.db.lms.submissions[subId] = sub;
         c.DB.writeCache(c.state.db);
-        c.closeModal();
         c.playBeep(true);
-        c.showToast(`Đã nộp bài! Tự chấm: ${autoCorrect}/${autoGradableCount} câu (${score10}/10 điểm).`, "success");
-        c.render();
+        openQuizResultModal(item, sub);
       } catch (err) {
         c.showToast("Lỗi lưu bài làm: " + err.message, "error");
       }
@@ -2166,11 +2283,106 @@
     }, 1000);
 
     document.getElementById("btnCloseQuizRunner").onclick = () => { cleanupExamResources(); c.closeModal(); };
-    document.getElementById("btnCancelQuizRunner").onclick = () => { cleanupExamResources(); c.closeModal(); };
     document.getElementById("quizRunnerForm").onsubmit = (e) => {
       e.preventDefault();
       submitQuiz();
     };
+  }
+
+  function openQuizResultModal(item, sub) {
+    const c = ctx();
+    const esc = c.esc;
+    const showScore = item.showScore !== false;
+    const showAnswers = item.showAnswers !== false;
+
+    c.openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">Bài làm của bạn đã được gửi đi</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <div style="text-align:center;padding:10px 0 16px;">
+        ${showScore ? `<div style="font-size:28px;font-weight:800;color:var(--primary);margin-bottom:6px;">${sub.score}/10 điểm</div>` : `<div class="pill pill-orange">Đã nộp bài thành công</div>`}
+        <div style="font-size:13.5px;color:var(--on-surface-muted);">
+          Thí sinh: <strong>${esc(sub.studentName)}</strong> · Thời gian làm bài: <strong>${sub.durationSpentSec || 1} giây</strong> · Số câu trắc nghiệm đúng: <strong>${sub.correctCount}/${sub.autoTotalCount || sub.totalQuestions}</strong>
+        </div>
+      </div>
+      ${showAnswers ? `
+        <div style="max-height:48vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
+          ${(sub.answers || []).map((a, i) => `
+            <div style="padding:10px 12px;border:1px solid var(--outline);border-radius:10px;background:var(--surface-subtle);">
+              <div style="display:flex;justify-content:space-between;gap:8px;">
+                <strong>Câu ${i + 1}: ${esc(a.prompt)}</strong>
+                ${a.type === "essay" ? `<span class="pill pill-muted">Tự luận (GV chấm)</span>` : `<span class="pill ${a.isCorrect ? "pill-green" : "pill-red"}">${a.isCorrect ? "Đúng" : "Sai"}</span>`}
+              </div>
+              <div style="font-size:12.5px;margin-top:4px;">Bạn chọn: <strong>${esc(a.answer || "—")}</strong>${a.correctAnswer ? ` · Đáp án đúng: <strong style="color:var(--emerald);">${esc(a.correctAnswer)}</strong>` : ""}</div>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+      <div class="modal-footer">
+        <button class="btn btn-primary" id="btnDoneModal" type="button">Hoàn tất</button>
+      </div>
+    `, true);
+    const done = () => { c.closeModal(); c.render(); };
+    document.getElementById("btnCloseModal").onclick = done;
+    document.getElementById("btnDoneModal").onclick = done;
+  }
+
+  function openTeacherQuizResultsModal(item) {
+    const c = ctx();
+    const esc = c.esc;
+    const subs = Object.values(getLmsMap("submissions"))
+      .filter(s => s.targetId === item.id)
+      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+
+    c.openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">Danh sách đã thi: ${esc(item.title)} (${subs.length})</h3>
+        <button class="btn btn-outline btn-xs" id="btnCloseModal" type="button">Đóng</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow-y:auto;">
+        ${subs.length ? subs.map(s => `
+          <div style="padding:12px;border:1px solid var(--outline);border-radius:12px;background:var(--surface-subtle);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>${esc(s.studentName)}</strong>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <span class="pill pill-green">${s.score}/${s.maxScore} điểm</span>
+                <span style="font-size:12px;color:var(--on-surface-muted);">${s.durationSpentSec || 0}s</span>
+              </div>
+            </div>
+            ${(s.answers || []).filter(a => a.type === "essay").map(a => `
+              <div style="font-size:13px;margin:6px 0;padding:8px;background:var(--surface);border-radius:8px;">
+                <div><strong>Tự luận:</strong> ${esc(a.prompt)}</div>
+                <div><strong>Bài làm HS:</strong> ${esc(a.answer || "—")}</div>
+              </div>
+            `).join("")}
+            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+              <input class="input-control tqr-score-inp" data-subid="${esc(s.id)}" type="number" min="0" max="10" step="0.1" value="${s.score}" style="width:90px;height:34px;" />
+              <button class="btn btn-primary btn-xs btn-tqr-save" data-subid="${esc(s.id)}" type="button">Lưu điểm</button>
+            </div>
+          </div>
+        `).join("") : `<p style="text-align:center;color:var(--on-surface-muted);padding:20px;">Chưa có học sinh nào nộp bài này.</p>`}
+      </div>
+    `, true);
+    document.getElementById("btnCloseModal").onclick = c.closeModal;
+    document.querySelectorAll(".btn-tqr-save").forEach(b => {
+      b.onclick = async () => {
+        const subId = b.dataset.subid;
+        const sub = getLmsMap("submissions")[subId];
+        const val = Number(document.querySelector(`.tqr-score-inp[data-subid="${subId}"]`)?.value);
+        if (!sub || isNaN(val)) return;
+        const updated = { ...sub, score: val };
+        try {
+          await c.DB.saveLmsItem("submissions", subId, updated);
+          c.state.db.lms.submissions[subId] = updated;
+          c.DB.writeCache(c.state.db);
+          c.showToast("Đã cập nhật điểm.", "success");
+          c.render();
+        } catch (err) {
+          c.showToast("Lỗi lưu điểm: " + err.message, "error");
+        }
+      };
+    });
   }
 
   // =========================================================
@@ -2290,7 +2502,10 @@
     else if (!["hk1", "hk2", "year"].includes(activeGradebookSem)) activeGradebookSem = "hk1";
 
     const students = activeCls ? c.getStudentsForClass(activeCls.id) : [];
-    const allSubs = Object.values(getLmsMap("submissions")).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+    const existingTests = getLmsMap("tests");
+    const allSubs = Object.values(getLmsMap("submissions"))
+      .filter(s => existingTests[s.targetId])
+      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
 
     let displayStudents = students;
     if (c.isStudent()) {
@@ -2547,7 +2762,10 @@
     const btnEssay = document.getElementById("btnOpenEssayGrader");
     if (btnEssay) {
       btnEssay.onclick = () => {
-        const subs = Object.values(getLmsMap("submissions")).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+        const existingTests = getLmsMap("tests");
+        const subs = Object.values(getLmsMap("submissions"))
+          .filter(s => existingTests[s.targetId])
+          .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
         c.openModal(`
           <div class="modal-head">
             <h3 class="modal-title">Chấm bài tự luận học sinh</h3>

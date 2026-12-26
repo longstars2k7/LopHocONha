@@ -2083,3 +2083,91 @@ body[data-theme="dark"] .tkb-event-chip.is-virtual { background: rgba(5, 150, 10
     font-size: 10px;
   }
 }
+
+
+/* =========================================================
+   AZOTA-STYLE QUIZ BUILDER / RUNNER & STUDY PROGRESS
+   ========================================================= */
+.progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-variant);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gold-gradient);
+  transition: width 0.3s ease;
+}
+
+.exam-runner-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+}
+
+.exam-nav-panel {
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--surface-subtle);
+  height: fit-content;
+  position: sticky;
+  top: 12px;
+}
+
+.exam-q-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.exam-q-num {
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.exam-q-num.is-answered {
+  background: var(--primary-container);
+  border-color: var(--primary);
+  color: var(--on-primary-container);
+}
+
+.exam-q-num.is-flagged {
+  box-shadow: inset 0 0 0 2px #DC2626;
+}
+
+.azota-dropzone {
+  border: 2px dashed var(--outline);
+  border-radius: 16px;
+  padding: 28px 18px;
+  text-align: center;
+  background: var(--surface-subtle);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.azota-dropzone:hover {
+  border-color: var(--primary);
+  background: var(--info-bg);
+}
+
+@media (max-width: 768px) {
+  .exam-runner-split {
+    grid-template-columns: 1fr;
+  }
+  .exam-nav-panel {
+    position: static;
+  }
+}
